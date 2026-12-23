@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org). While the first number is 0, anything may still change.
 
+## 0.1.1
+
+- Snips work on every monitor. They open on the one the mouse is on and follow it to another.
+- Take one screen or both in one picture. The ratio buttons on the snip bar are gone; pictures can still be cropped to a ratio in the editor.
+- The instant screenshot takes the monitor the mouse is on, instead of always the main one.
+
 ## 0.1.0
 
 First public release, for 64-bit Windows 10 and 11.

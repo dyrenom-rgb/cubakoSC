@@ -24,7 +24,7 @@ recorder was ruled out because it cannot keep a clean rolling replay at full qua
   Capture). `src/main/screens.js` asks DXGI which output is which. Areas can be
   screenshotted, not recorded; crop a recording in the editor instead.
 
-**Limits:** screenshots and instant replay use the main monitor only. No captions, transitions, webcam or streaming.
+**Limits:** instant replay uses the main monitor only. No captions, transitions, webcam or streaming.
 
 ## Interface
 

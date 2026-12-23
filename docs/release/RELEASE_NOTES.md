@@ -1,4 +1,10 @@
-The first release of cubakoSC: snip, record, replay and edit your screen in one free app, for **64-bit Windows 10 and 11 only**.
+Snips now work on every monitor.
+
+- The snip opens on the monitor your mouse is on, and follows it if you move to another.
+- Drag any area, or take **One screen** or **Both screens** in one picture. The ratio buttons are gone.
+- The instant screenshot takes the monitor your mouse is on.
+
+cubakoSC snips, records, replays and edits your screen in one free app, for **64-bit Windows 10 and 11 only**. To update, quit cubakoSC and run the new setup. Your captures and settings stay.
 
 **Most people want `windows-x64-setup.exe`.** The portable exe runs without installing; the portable zip keeps its settings and captures in its own folder.
 

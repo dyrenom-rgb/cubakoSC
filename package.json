@@ -1,7 +1,7 @@
 {
   "name": "cubakosc",
   "productName": "cubakoSC",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Snip, record, replay and edit your screen in one place.",
   "private": true,
   "type": "module",

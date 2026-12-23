@@ -40,7 +40,7 @@ cubakoSC does not have yet. Only continue if you downloaded the file from this p
 **Run anyway**. Each release has a list of SHA-256 codes, `SHA256SUMS.txt`, so you can check that yours is the original:
 
 ```powershell
-Get-FileHash .\cubakoSC-v0.1.0-windows-x64-setup.exe
+Get-FileHash .\cubakoSC-v0.1.1-windows-x64-setup.exe
 ```
 
 ## See it work
@@ -135,7 +135,7 @@ Only record people, calls and videos when you are allowed to.
 
 ## Good to know
 
-- This is the first release. Please report problems on the [Issues page](../../issues).
+- This is an early version. Please report problems on the [Issues page](../../issues).
 - Instant replay uses the main screen only. Snips work on every screen.
 - It has been tested on Windows 10 with an NVIDIA card. Windows 11, and AMD and Intel cards, should work but are not
   tested yet. Without a usable card it records with the processor.
