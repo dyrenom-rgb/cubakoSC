@@ -29,33 +29,65 @@ cubakoSC does not have yet. Only continue if you downloaded the file from this p
 Get-FileHash .\cubakoSC-v0.1.0-windows-x64-setup.exe
 ```
 
-## What it does
+## See it work
 
-**Capture**
-- Snip an area, or take the whole screen at once. It is copied straight away, ready to paste.
-- Record one screen, all screens or one window, with desktop sound and microphone on separate tracks.
-- Instant replay: switch it on, and save the last 5 seconds to 2 minutes after something happens.
+The desktop, game and chat in these clips are made up. The parts that belong to cubakoSC are the real app.
 
-**Edit videos**
-- Cut, join and reorder clips on a timeline, with video, audio and text layers on top.
-- Draw on the video with Annotate, and mark moments with comments.
+### Snip and paste
+
+Press **Alt + Shift + S**, drag over what you need and let go. It is copied at once, so you can paste it straight into a
+chat, an email or a document. A file is saved too, unless you turn that off.
+
+![Dragging over part of a map, then pasting the picture into a chat](docs/images/snip.gif)
+
+### Record your screen
+
+Press **Alt + Shift + R** to start, and again to stop. Record one screen, all screens or a single window. A small sign
+shows the time, and desktop sound and microphone are kept on separate tracks.
+
+![Recording a game, with a small timer in the corner, until the recording is saved](docs/images/record.gif)
+
+### Save what just happened
+
+Switch on **instant replay** and carry on. When something good happens, press **Alt + Shift + X** and cubakoSC saves the
+moments before it: from the last 5 seconds up to the last 2 minutes.
+
+![A new best score in a game, saved with a shortcut after it happened](docs/images/replay.gif)
+
+### Edit it in the same app
+
+Click the notice, or open the video from the Library. Cut out the dull parts, add text, circle what matters and export.
+
+![Cutting a clip, adding text, drawing a circle and exporting the video](docs/images/edit.gif)
+
+### Drag it anywhere
+
+Drag a video or picture out of the Library and drop it into Discord, a website, a folder or another program. They get a
+copy, and your original stays where it is.
+
+![Dragging a video from the library into a chat](docs/images/drag.gif)
+
+## More you can do
+
+**Videos**
+- Join and reorder clips, and lay video, pictures, sound and text on top of each other.
 - Mute or fade any piece of sound, remove background noise and make a voice clearer.
-- Crop to 16:9, 9:16, 1:1 and more, then export an MP4, a GIF or a single frame.
+- Crop to 16:9, 9:16, 1:1 and more, with guides that show where phone apps cover the picture.
+- Export an MP4, a GIF or a single frame.
 
 ![The video editor, with text, a drawing and a second video on the timeline](docs/images/video-editor.png)
 
-**Edit pictures**
-- Arrows, boxes, text, blur and crop. Everything can be moved, scaled, turned and recoloured afterwards.
+**Pictures**
+- Add arrows, boxes, text and blur, and crop. Everything can be moved, scaled, turned and recoloured afterwards.
 
 ![The picture editor, with an arrow, a box and text](docs/images/picture-editor.png)
 
-**Keep it together**
-- Everything lands in the Library. Drag files from there into Discord, a website or a folder.
-- Select several to rename, move or delete them in one go.
-
-![Two videos selected in the library](docs/images/library-select.png)
-
-Light and dark appearance:
+**Your way of working**
+- Change every shortcut, including to the number pad.
+- Put the recording and replay signs wherever they are least in the way.
+- Copy snips without saving a file, if you only ever paste them.
+- Select several files to rename, move, delete or drag them together.
+- Use it light or dark.
 
 ![The library in dark appearance](docs/images/library-dark.png)
 
