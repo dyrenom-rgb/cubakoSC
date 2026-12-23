@@ -135,7 +135,10 @@ const parts = {
       assert.ok(Math.abs(mid) < 0.1, `sound is ${Math.round(mid * 1000)} ms off`);
     }
 
-    // Screenshot through the overlay with a locked ratio.
+    // Screenshots through the overlay. The mouse is pretended, so the user's own never decides which monitor this is.
+    const point = (n) => app.evaluate(({ screen }, i) => { const d = screen.getAllDisplays().sort((a, b) => (b.id === screen.getPrimaryDisplay().id) - (a.id === screen.getPrimaryDisplay().id))[i]; screen.getCursorScreenPoint = () => ({ x: d.bounds.x + 50, y: d.bounds.y + 50 }); return { ...d.bounds, scale: d.scaleFactor }; }, n);
+    const monitors = await app.evaluate(({ screen }) => screen.getAllDisplays().length);
+    await point(0);
     const snipShown = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some((w) => w.webContents.getURL().includes('overlay') && w.isVisible() && w.getOpacity() === 1));
     const overlay = app.windows().find((w) => w.url().includes('overlay'));
     await press(keys[0]);
@@ -145,20 +148,46 @@ const parts = {
     await wait(300);
     const cover = await overlay.evaluate(() => [innerWidth * devicePixelRatio, innerHeight * devicePixelRatio]);
     assert.deepEqual(cover, await app.evaluate(({ screen }) => { const d = screen.getPrimaryDisplay(); return [d.size.width * d.scaleFactor, d.size.height * d.scaleFactor]; }), 'overlay covers the monitor');
-    await overlay.click('text="1:1"');
     await overlay.screenshot({ path: path.join(shots, 'overlay.png') });
-    await drag(300, 300, 700, 500).catch(() => {}); // releasing takes the shot and closes the overlay
+    await drag(300, 300, 700, 550).catch(() => {}); // releasing takes the shot and closes the overlay
     const [png] = await until('screenshot', () => shotFiles());
     const size = await probe(path.join(lib, 'Screenshots', png));
-    assert.deepEqual([size.width, size.height], [400, 400]);
-    await until('400x400 on the clipboard', async () => await pasted() === '400x400');
-    step('1:1 screenshot saved and copied on release');
+    assert.deepEqual([size.width, size.height], [400, 250]);
+    await until('400x250 on the clipboard', async () => await pasted() === '400x250');
+    step('screenshot saved and copied on release');
     // One press, whole monitor, while replay is running.
     await press(keys[0], 16);
     await until('instant screenshot', async () => (await shotFiles()).length === 2);
     await until('1920x1080 on the clipboard', async () => await pasted() === '1920x1080');
-    await restoreClipboard();
     step('whole monitor captured with one shortcut');
+    if (monitors > 1) {
+      const at = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('overlay')).getBounds());
+      const sizeOf = async (n) => { await until(`screenshot ${n}`, async () => (await shotFiles()).length === n && !(await snipShown())); const i = await probe(path.join(lib, 'Screenshots', (await shotFiles()).sort().at(-1))); return [i.width, i.height]; };
+      const first = await point(0), second = await point(1), real = (d) => [d.width, d.height].map((v) => Math.round(v * d.scale));
+      // Opens where the mouse is.
+      await press(keys[0]);
+      await until('snip opens on the second monitor', snipShown, 3000);
+      assert.equal((await at()).x, second.x);
+      await overlay.screenshot({ path: path.join(shots, 'overlay-second.png') });
+      await overlay.click('text="One screen"');
+      assert.deepEqual(await sizeOf(3), real(second));
+      // Goes along with the mouse, there and back.
+      await press(keys[0]);
+      await until('snip opens again', snipShown, 3000);
+      for (const [n, d] of [[0, first], [1, second], [0, first]]) {
+        await point(n);
+        await overlay.evaluate(() => document.documentElement.dispatchEvent(new MouseEvent('mouseleave')));
+        await until('snip follows the mouse', async () => (await at()).x === d.x && await snipShown(), 3000);
+      }
+      await overlay.click('text="Both screens"');
+      const [w, h] = await sizeOf(4);
+      assert.ok(w > real(first)[0] || h > real(first)[1], 'both monitors in one picture');
+      await point(1);
+      await press(keys[0], 16);
+      assert.deepEqual(await sizeOf(5), real(second));
+      step(`second monitor snipped, followed and joined: ${w}x${h}`);
+    }
+    await restoreClipboard();
 
     // Closing a window that is being recorded files the recording by itself.
     await ask('recordWindow', target.hwnd);

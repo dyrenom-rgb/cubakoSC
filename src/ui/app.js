@@ -188,7 +188,7 @@ function draw() {
   if (shown.length) return;
   grid.append(items.length ? h('p.empty', {}, 'Nothing matches that search.')
     : h('div.empty', {}, h('h2', {}, 'Your captures will appear here'),
-      h('dl', {}, [['snip', 'Snip an area'], ['screen', 'Screenshot the main monitor at once'], ['record', 'Start or stop recording'], ['replay', 'Save the last moments, when instant replay is on']]
+      h('dl', {}, [['snip', 'Snip an area'], ['screen', 'Screenshot the screen the mouse is on'], ['record', 'Start or stop recording'], ['replay', 'Save the last moments, when instant replay is on']]
         .flatMap(([k, t]) => [h('dt', {}, h('kbd', {}, keyText(state.settings.keys[k]))), h('dd', {}, t)])), h('p', {}, h('button', { onclick: guide }, 'Read the guide'))));
 }
 async function refresh() {
@@ -457,7 +457,7 @@ function openSettings() {
     moveButton.disabled = !Object.keys(badgePicks).some((k) => state.settings[k].show);
   };
   const d = dialog('Settings', h('div.settings', {},
-    h('h3', {}, 'Shortcuts'), keyRow('snip', 'Snip an area'), keyRow('screen', 'Screenshot the main monitor at once'), keyRow('record', 'Start or stop recording'), keyRow('replay', 'Save replay'),
+    h('h3', {}, 'Shortcuts'), keyRow('snip', 'Snip an area'), keyRow('screen', 'Screenshot the screen the mouse is on'), keyRow('record', 'Start or stop recording'), keyRow('replay', 'Save replay'),
     h('div.row', {}, h('span', {}, 'Editing'), h('button', { onclick: openShortcuts }, 'Editing shortcuts')),
     h('h3', {}, 'Recording'), flag('pcAudio', 'Record desktop sound'), flag('mic', 'Record microphone'), h('div.row', {}, h('span', {}, 'Smoothness'), fps),
     h('h3', {}, 'On-screen indicators'), badgeRow('recordBadge', 'While recording'), badgeRow('replayBadge', 'While instant replay is on'),

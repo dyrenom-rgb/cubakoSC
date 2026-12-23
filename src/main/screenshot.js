@@ -28,12 +28,12 @@ function info(width, height) {
   return b;
 }
 
-function copyScreen(width, height) {
+function copyScreen(left, top, width, height) {
   const bits = Buffer.alloc(width * height * 4);
   const dc = GetDC(null), mem = CreateCompatibleDC(dc), bmp = CreateCompatibleBitmap(dc, width, height);
   const old = SelectObject(mem, bmp);
   try {
-    if (!BitBlt(mem, 0, 0, width, height, dc, 0, 0, SRCCOPY_LAYERED)) return null;
+    if (!BitBlt(mem, 0, 0, width, height, dc, left, top, SRCCOPY_LAYERED)) return null;
     SelectObject(mem, old);
     if (GetDIBits(mem, bmp, 0, height, bits, info(width, height), 0) !== height) return null;
   } finally {
@@ -48,14 +48,14 @@ function copyScreen(width, height) {
   return any ? bits : null; // some fullscreen games come out black this way
 }
 
-/** The main monitor right now: { width, height, bits } with BGRA rows. */
-export async function grabScreen() {
-  const d = screen.getPrimaryDisplay();
+/** One monitor right now: { x, y, width, height, bits } in real pixels, with BGRA rows. */
+export async function grabScreen(d) {
+  const { x, y } = screen.dipToScreenRect(null, d.bounds);
   const width = Math.round(d.size.width * d.scaleFactor), height = Math.round(d.size.height * d.scaleFactor);
-  const bits = copyScreen(width, height);
-  if (bits) return { width, height, bits };
+  const bits = copyScreen(x, y, width, height);
+  if (bits) return { x, y, width, height, bits };
   const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width, height } });
-  const image = (sources.find((s) => s.display_id === String(d.id)) ?? sources[0])?.thumbnail;
+  const image = (sources.find((s) => s.display_id === String(d.id)) ?? (sources.length === 1 ? sources[0] : null))?.thumbnail;
   if (!image || image.isEmpty()) throw new Error('Windows did not allow a screenshot just now.');
-  return { ...image.getSize(), bits: image.toBitmap() };
+  return { x, y, ...image.getSize(), bits: image.toBitmap() };
 }

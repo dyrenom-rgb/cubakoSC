@@ -109,8 +109,8 @@ copy, and your original stays where it is.
 
 | Shortcut | What it does |
 |---|---|
-| Alt + Shift + S | Snip an area of the main screen |
-| Alt + Shift + A | Screenshot the whole main screen |
+| Alt + Shift + S | Snip an area of the screen your mouse is on |
+| Alt + Shift + A | Screenshot the whole screen your mouse is on |
 | Alt + Shift + R | Start or stop recording |
 | Alt + Shift + X | Save the last moments, when instant replay is on |
 
@@ -136,7 +136,7 @@ Only record people, calls and videos when you are allowed to.
 ## Good to know
 
 - This is the first release. Please report problems on the [Issues page](../../issues).
-- Snips and instant replay use the main screen only.
+- Instant replay uses the main screen only. Snips work on every screen.
 - It has been tested on Windows 10 with an NVIDIA card. Windows 11, and AMD and Intel cards, should work but are not
   tested yet. Without a usable card it records with the processor.
 

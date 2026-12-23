@@ -18,6 +18,13 @@ test('ratio crop fills the source and stays inside it', () => {
   }
 });
 
+test('monitors are joined the way they stand', () => {
+  const shot = (x, y, width, height, v) => ({ x, y, width, height, bits: Buffer.alloc(width * height * 4, v) });
+  const all = g.joinScreens([shot(0, 0, 2, 2, 1), shot(-1, 1, 1, 2, 2)]);
+  assert.deepEqual([all.width, all.height], [3, 3]);
+  assert.deepEqual([...all.bits].filter((_, i) => i % 4 === 0), [0, 1, 1, 2, 1, 1, 2, 0, 0]);
+});
+
 test('locked resize keeps ratio and bounds for every handle', () => {
   const n = 9 / 16 / (16 / 9);
   const r = { x: 0.3, y: 0.2, w: 0.5 * n, h: 0.5 };

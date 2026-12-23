@@ -1,6 +1,17 @@
 // Pure crop / ratio / timeline maths shared by the UI, the exporter and the tests.
 // Crops are normalised to their source: { x, y, w, h } in 0..1.
 
+/** Puts pictures of several monitors together the way the monitors stand. Corners no monitor covers stay black. */
+export function joinScreens(grabs) {
+  const x = Math.min(...grabs.map((g) => g.x)), y = Math.min(...grabs.map((g) => g.y));
+  const width = Math.max(...grabs.map((g) => g.x + g.width)) - x, height = Math.max(...grabs.map((g) => g.y + g.height)) - y;
+  const bits = new Uint8Array(width * height * 4);
+  for (const g of grabs) for (let row = 0; row < g.height; row++) {
+    bits.set(g.bits.subarray(row * g.width * 4, (row + 1) * g.width * 4), ((g.y - y + row) * width + g.x - x) * 4);
+  }
+  return { x, y, width, height, bits };
+}
+
 export const RATIOS = { free: null, '16:9': 16 / 9, '9:16': 9 / 16, '1:1': 1, '4:5': 4 / 5, '4:3': 4 / 3 };
 export const FULL = Object.freeze({ x: 0, y: 0, w: 1, h: 1 });
 

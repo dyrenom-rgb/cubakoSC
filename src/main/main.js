@@ -11,7 +11,7 @@ import { activeWindow, grabScreen } from './screenshot.js';
 import { listScreens } from './screens.js';
 import { createHandler } from './serve.js';
 import { bringOver, checkSetting, defaultFolder, loadSettings, PORTABLE_DATA, saveSettings } from './settings.js';
-import { CLEAN, isCleaned, isSilent, indicatorSpots, NOTICE, spanOf, totalLength } from '../shared/geometry.js';
+import { CLEAN, isCleaned, isSilent, indicatorSpots, joinScreens, NOTICE, spanOf, totalLength } from '../shared/geometry.js';
 
 const dataFolder = process.env.CUBAKOSC_DATA ?? PORTABLE_DATA;
 if (dataFolder) app.setPath('userData', dataFolder); else bringOver();
@@ -28,7 +28,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const watchers = [];
 let settings, library, recorder, tray, mainWin, overlayWin, arrangeWin, toastWin, toastTimer;
 const badges = {}; // the indicator windows on screen now, by kind
-let shot = null; // the frozen screen while the snip overlay is open
+let shot = null; // while the snip overlay is open: the frozen monitors, and the one it is on
 let exporting = null; // AbortController
 let lastExport = null; // the full path of the newest export, which may be outside the library
 
@@ -163,7 +163,7 @@ function broadcast() {
     { label: `Open ${app.name}`, click: () => openMain() },
     { type: 'separator' },
     { label: 'Snip an area', click: () => openOverlay() },
-    { label: 'Screenshot main monitor', click: () => setTimeout(instantScreenshot, 250) },
+    { label: 'Screenshot this screen', click: () => setTimeout(instantScreenshot, 250) },
     { label: recording ? 'Stop recording' : 'Start recording', click: () => toggleRecording() },
     { label: 'Save replay', enabled: settings.replayOn, click: saveReplay },
     { label: 'Instant replay', type: 'checkbox', checked: settings.replayOn, click: () => setSetting('replayOn', !settings.replayOn).catch(complain) },
@@ -267,21 +267,36 @@ function warmOverlay() {
   return win;
 }
 
+/** The monitor the mouse is on. */
+const screenInUse = () => screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+
 /** Present but clear while it draws; overlayReady reveals it. */
-async function showOverlay(grab) {
+async function showOverlay(display, grab, rehearsal = false) {
   const win = warmOverlay();
   await win.loaded;
-  if (grab.rehearsal && shot) return;
+  if (rehearsal && shot) return;
   win.setOpacity(0);
-  win.setIgnoreMouseEvents(!!grab.rehearsal);
-  win.setBounds(screen.getPrimaryDisplay().bounds);
+  win.setIgnoreMouseEvents(rehearsal);
+  win.setBounds(display.bounds);
+  win.setBounds(display.bounds); // Windows resizes a window that lands on a monitor with another scale, so say it again
   win.showInactive();
-  win.webContents.send('snip', grab);
+  win.webContents.send('snip', { id: rehearsal ? 0 : display.id, screens: screen.getAllDisplays().length, ...grab });
+}
+
+/** Opens the frozen picture of one monitor. */
+async function snipOn(display) {
+  const s = shot, grab = await s.grabs[display.id];
+  if (shot !== s) return;
+  const drawing = s.drawing = {};
+  s.here = display;
+  // Never leave a broken overlay blocking the next snip.
+  setTimeout(() => { if (shot === s && s.drawing === drawing) { overlayWin?.destroy(); toast('The snip screen did not open. Try again.'); } }, 5000);
+  await showOverlay(display, grab);
 }
 
 async function openOverlay({ fromApp = false } = {}) {
   if (shot) return;
-  shot = {};
+  shot = { grabs: {} };
   try {
     if (fromApp && mainWin?.isVisible()) {
       // Turning clear skips Windows' closing animation, so the window is out of the picture at once.
@@ -291,22 +306,30 @@ async function openOverlay({ fromApp = false } = {}) {
       win.hide();
       setTimeout(() => { if (!win.isDestroyed()) win.setOpacity(1); }, 300);
     }
-    const grab = shot = await grabScreen();
-    // Never leave a broken overlay blocking the next snip.
-    setTimeout(() => { if (shot === grab && !grab.shown) { overlayWin?.destroy(); toast('The snip screen did not open. Try again.'); } }, 5000);
-    await showOverlay(grab);
+    const here = screenInUse(), { grabs } = shot;
+    grabs[here.id] = grabScreen(here);
+    await snipOn(here);
+    // The others are frozen while this one is being drawn, so they cost no waiting.
+    for (const d of screen.getAllDisplays()) if (!grabs[d.id]) (grabs[d.id] = grabScreen(d)).catch(() => {});
   } catch (e) {
     shot = null;
     overlayWin?.hide();
     complain(e);
   }
 }
-function revealOverlay(width) {
+function revealOverlay(id) {
   if (!shot) overlayWin?.hide(); // the rehearsal is over
-  if (width !== shot?.width || !overlayWin) return;
-  shot.shown = true;
+  if (!shot?.here || id !== shot.here.id || !overlayWin) return;
+  shot.drawing = null;
   overlayWin.setOpacity(1);
   overlayWin.focus();
+  followMouse().catch(complain);
+}
+/** Takes the open snip along when the mouse goes to another monitor. */
+async function followMouse() {
+  if (!shot?.here || shot.drawing) return;
+  const display = screenInUse();
+  if (display.id !== shot.here.id && shot.grabs[display.id]) await snipOn(display);
 }
 
 const copyPng = (png) => clipboard.write([new ClipboardItem({ 'image/png': new Blob([png], { type: 'image/png' }) })]);
@@ -347,17 +370,19 @@ async function keepScreenshot(grab, px) {
 }
 
 async function instantScreenshot() {
-  try { await keepScreenshot(await grabScreen()); } catch (e) { complain(e); }
+  try { await keepScreenshot(await grabScreen(screenInUse())); } catch (e) { complain(e); }
 }
 
+/** `crop` is a part of the monitor the snip is on, 'all' for every monitor in one picture, or null to cancel. */
 async function finishOverlay(crop) {
-  if (!overlayWin || !shot?.bits) return;
-  const grab = shot;
-  const { width, height } = grab;
+  if (!overlayWin || !shot?.here) return;
+  const { grabs, here } = shot;
   shot = null;
   overlayWin.setOpacity(0);
   overlayWin.hide();
   if (!crop) return;
+  if (crop === 'all') return keepScreenshot(joinScreens(await Promise.all(Object.values(grabs))));
+  const grab = await grabs[here.id], { width, height } = grab;
   const x = Math.min(width - 1, Math.round(crop.x * width)), y = Math.min(height - 1, Math.round(crop.y * height));
   await keepScreenshot(grab, { x, y, w: Math.max(1, Math.min(width - x, Math.round(crop.w * width))), h: Math.max(1, Math.min(height - y, Math.round(crop.h * height))) });
 }
@@ -491,7 +516,8 @@ const requests = {
   },
   saveReplay,
   overlay: (crop) => finishOverlay(crop).catch(complain),
-  overlayReady: (width) => revealOverlay(width),
+  overlayReady: (id) => revealOverlay(id),
+  overlayLeft: () => followMouse().catch(complain),
   openItem: (name) => { toastWin?.destroy(); library.file(name); openMain({ name }); },
   list: () => library.list(),
   info: (name) => library.info(name),
@@ -607,7 +633,7 @@ function start() {
   if (!process.argv.includes('--hidden')) openMain();
   for (const change of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(change, () => { fitMain(); broadcast(); });
   pickEncoder(); // found now, so the first recording starts without a wait
-  setTimeout(() => showOverlay({ bits: Buffer.alloc(4), width: 1, height: 1, rehearsal: true }), 1000); // the first showing is slow, so do it now, unseen
+  setTimeout(() => showOverlay(screen.getPrimaryDisplay(), { bits: Buffer.alloc(4), width: 1, height: 1 }, true), 1000); // the first showing is slow, so do it now, unseen
   if (settings.replayOn) recorder.syncReplay();
   library.pruneCache().catch(() => {});
   recorder.recover().then((names) => { if (names.length) toast('Recovered an unfinished recording', names[0]); }).catch(complain);

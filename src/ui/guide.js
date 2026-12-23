@@ -7,11 +7,11 @@ const p = (text) => h('p', {}, text);
 /** `keys` gives the current shortcut for snip, screen, record and replay, so the guide is never out of date. */
 const TOPICS = (keys) => ({
   'Start here': [p(`${NAME} takes screenshots, records your screen, saves the last moments of a game, and edits the results. Everything you make lands in the Library.`),
-    facts([keys.snip, 'Snip an area'], [keys.screen, 'Screenshot the whole main screen'], [keys.record, 'Start or stop recording'], [keys.replay, 'Save the last moments (instant replay)']),
+    facts([keys.snip, 'Snip an area'], [keys.screen, 'Screenshot the screen the mouse is on'], [keys.record, 'Start or stop recording'], [keys.replay, 'Save the last moments (instant replay)']),
     p(`Closing the window keeps ${NAME} running next to the clock, so the shortcuts still work. To close it fully, right-click its icon there and choose Quit.`),
     p('Change any shortcut in File, Settings. Numpad keys work too, with Num Lock on.')],
   Screenshots: [steps(`Press ${keys.snip}, or Snip at the top.`, 'Drag over the part you want and let go. It is saved and copied straight away. To only copy, turn off saving under Settings, Storage.', 'Paste it anywhere with Ctrl + V, or click the message that appears to draw on it.'),
-    p('Pick a shape such as 16:9 or 1:1 at the top of the screen before you drag to get exactly that ratio. Esc cancels.')],
+    p('With more than one monitor, the snip opens where your mouse is and goes along when you move to another. One screen takes all of that monitor, Both screens takes everything in one picture. Esc cancels.')],
   Recording: [steps('Choose what to record in the list beside Record: one screen, both, or one window.', `Press ${keys.record} or Record.`, 'Press the same again to stop. The recording appears in the Library.'),
     p('A small timer shows in a corner while you record. Rest the pointer on its square button for a moment, then click, to stop.'),
     p('Put it in another corner, move it anywhere or turn it off in File, Settings, On-screen indicators. It is never part of the video.'),
