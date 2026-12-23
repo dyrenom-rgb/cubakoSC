@@ -1,0 +1,74 @@
+import { NAME, dialog, h } from './dom.js';
+
+const steps = (...items) => h('ol', {}, items.map((i) => h('li', {}, i)));
+const facts = (...pairs) => h('dl.facts', {}, pairs.flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v)]));
+const p = (text) => h('p', {}, text);
+
+/** `keys` gives the current shortcut for snip, screen, record and replay, so the guide is never out of date. */
+const TOPICS = (keys) => ({
+  'Start here': [p(`${NAME} takes screenshots, records your screen, saves the last moments of a game, and edits the results. Everything you make lands in the Library.`),
+    facts([keys.snip, 'Snip an area'], [keys.screen, 'Screenshot the whole main screen'], [keys.record, 'Start or stop recording'], [keys.replay, 'Save the last moments (instant replay)']),
+    p(`Closing the window keeps ${NAME} running next to the clock, so the shortcuts still work. To close it fully, right-click its icon there and choose Quit.`),
+    p('Change any shortcut in File, Settings. Numpad keys work too, with Num Lock on.')],
+  Screenshots: [steps(`Press ${keys.snip}, or Snip at the top.`, 'Drag over the part you want and let go. It is saved and copied straight away. To only copy, turn off saving under Settings, Storage.', 'Paste it anywhere with Ctrl + V, or click the message that appears to draw on it.'),
+    p('Pick a shape such as 16:9 or 1:1 at the top of the screen before you drag to get exactly that ratio. Esc cancels.')],
+  Recording: [steps('Choose what to record in the list beside Record: one screen, both, or one window.', `Press ${keys.record} or Record.`, 'Press the same again to stop. The recording appears in the Library.'),
+    p('A small timer shows in a corner while you record. Rest the pointer on its square button for a moment, then click, to stop.'),
+    p('Put it in another corner, move it anywhere or turn it off in File, Settings, On-screen indicators. It is never part of the video.'),
+    p('Desktop sound and microphone can be switched on or off in File, Settings. They are recorded separately, so you can balance them later.')],
+  'Instant replay': [steps('Switch on Instant replay at the top.', 'Choose how much to keep, up to 2 minutes, with the list or the slider.', `When something good happens, press ${keys.replay}. The last moments are saved.`),
+    p('A small Replay sign shows while it is on, and Saving replay appears beside it when you save. Move both in File, Settings, On-screen indicators.'),
+    p('It keeps watching your main screen and only saves when you ask.')],
+  'The library': [p(`Drag a picture, video or sound from the Library into Discord, a chat, an email or any folder. The other side gets a copy, and yours stays in the Library. Projects only open in ${NAME}, so export them first.`),
+    p(`To take files out of ${NAME} instead, switch on Move when dragged above the Library, then drop them in a folder. Websites and chats still get a copy.`),
+    p('To handle several at once, tick the square at the corner of each, or hold Ctrl and click. Shift and click takes everything in between. Then rename, move or delete them together, or drag one of them to take them all.'),
+    facts(['Ctrl + A', 'Select all'], ['Delete', 'Delete what is selected'], ['Esc', 'Select nothing']),
+    p('What you delete goes to the Recycle Bin. What you move to another folder leaves the Library.')],
+  'Editing a video': [steps('Click a video in the Library, or choose File, New project to start from several.', 'Drag the edges of a clip to shorten it. Move the playhead and press Split to cut it in two.', 'Drag a clip to change the order. Add clips puts more on the end, or after the selected one.', 'Press Export when it looks right. Your original files are never changed.'),
+    facts([keys.play, 'Play or pause'], [keys.split, 'Split at the playhead'], [keys.addText, 'Add text'], [keys.remove, 'Remove what is selected'], ['Left, Right', 'One frame. With Shift, one second'], [`${keys.undo}, ${keys.redo}`, 'Undo, redo'], ['Ctrl + wheel', 'Zoom the timeline'], ['Wheel on the picture', 'Zoom the picture']),
+    p('Edits save by themselves. Find them again under File, Recent edits.')],
+  'Drawing on a picture': [steps('Click a picture in the Library, then pick Arrow, Box, Text or Blur and draw.', 'What you just drew stays selected. Set its thickness, scale and rotation with the sliders, or drag its corners to scale it and the round handle to turn it. Hold Shift to turn in steps of 15 degrees.', 'Boxes and blurs also stretch from their sides. Use Select to pick up anything again.'),
+    p('For text, thickness makes the letters heavier. For a blur it is the strength.')],
+  Colours: [p('Click the large square to open the colour wheel. Drag on the wheel, set the brightness, or type a hex code such as FF5A3C.'), p('Add swatch keeps a colour under the wheel for next time, up to 12. Choose it again and press Remove swatch to drop it.')],
+  'How saving works': [p(`Your videos and pictures are never changed. ${NAME} writes down what you did, such as cuts, text and annotations, in a small separate file, and saves it half a second after each change, when you leave the editor and when ${NAME} closes.`),
+    p(`Opening a video again brings its edit back. A project is the same kind of file with its own name in your ${NAME} folder. It points to your videos and does not contain them, so keep the videos.`),
+    p(`${keys.save} saves at once. Save as project (${keys.saveProject}) keeps a copy that later changes do not touch. Only Export makes a new video.`)],
+  'In, out and markers': [p(`Press ${keys.setIn} where the export should start and ${keys.setOut} where it should end. The rest of the timeline turns pale and is left out. Drag the two brackets on the ruler to adjust them, or press Clear.`),
+    p(`${keys.marker} marks a moment, also while playing. Click a marker to write a comment, drag it to move it, and press ${keys.markerBack} or ${keys.markerOn} to jump between markers. Markers and comments never show in the export.`)],
+  'Mute and clean sound': [p(`Select a clip, a layer or a piece of sound and press Mute (${keys.mute}). Switches at the left of the timeline mute a whole row. What is muted is not in the export.`),
+    p('In the Clean tab, Remove background noise takes out steady noise such as a fan, hum or hiss. It learns the noise from the quietest half second, so leave a short pause when you record. Start with Light: Strong can make a voice sound thin.'),
+    p('Enhance voice removes rumble, makes speech clearer and brings it to an even loudness. Select the Microphone row rather than the whole clip to leave the Desktop sound alone.')],
+  'If a video does not play': [p(`Some videos from phones or other programs do not play on every PC. ${NAME} then makes a copy for the preview by itself and tells you so. The original is not changed, and the export is made from it.`),
+    p(`If videos stay black or freeze, open Settings, Playback, turn off the graphics card for playing videos, then quit ${NAME} from its icon near the clock and start it again.`)],
+  'Guides and snapping': [p(`Guides, above the picture, shows a grid (${keys.grid}), safe zones (${keys.safe}) and centre lines (${keys.centre}). They are never in the export. For tall video the safe zone leaves out the parts that phone apps usually cover.`),
+    p('Text and video layers catch on the middle, the edges and the guides that show. A red line says what they caught on. Hold Alt to move freely.')],
+  'Editing shortcuts': [p('Every editing key can be changed: open Settings, Editing shortcuts. Click a key and press the new one.')],
+  'Crop and ratio': [p('Open the Frame tab. Pick a ratio, then drag the box on the picture to choose what stays in view.'),
+    p('Crop to fill cuts away what does not fit. Fit with bars keeps the whole picture and adds black bars.')],
+  'Layers and sound': [p('The timeline is a stack. What is higher covers what is below it.'),
+    steps('Press + Add layer at the left of the timeline and choose Video.', 'Drag the video on the picture to place it, and its corner to resize it.', 'Drag its bar in the timeline to choose when it appears, and the ends of the bar to trim it.'),
+    p('For music or a voice-over, press + Add layer and choose Audio. Drag its bar to move it, drag the ends to trim it, press ' + keys.split + ' to split it, and set its volume and fades in the Sound tab.'),
+    p('Desktop is what you hear from the PC. It and Microphone have their own rows. The switches silence a whole row. Click one piece of sound to change only that piece, in the Sound tab. Delete silences it.'),
+    p('The bars at the right of the timeline show how loud it is while it plays, left and right, in decibels. The number is the loudest moment; click it to start again. If it goes above 0, lower a volume.')],
+  'Export and frames': [p('Export saves the whole timeline as an MP4 video or a GIF.'),
+    p(`Save to decides where exports go: your ${NAME} folder, a folder you choose, or a question each time.`),
+    p('Export frame saves the picture at the playhead as a PNG, with its crop, layers, text and annotations. Move the playhead first; Left and Right go one frame at a time.')],
+  'Panel sizes': [p('Drag the left edge of the right panel, the top edge of the timeline, or the line under a row\u2019s name at the left of the timeline. Rows of the same kind share one height. Double-click an edge to reset it.')],
+  Text: [steps('Press + Add layer and choose Text, or press ' + keys.addText + '.', 'Type in the Text tab. Choose a font, style, size, colour and motion.', 'Drag the text on the picture to place it. Drag its bar in the timeline to choose when it shows.')],
+  Annotate: [p('Annotations are one layer on top of everything, for circling and pointing things out.'),
+    steps('Press + Add layer and choose Annotate.', 'Draw on the picture. Brush draws, Eraser removes the line you touch. The ring shows the size: hold Shift and turn the wheel to change it.', 'Drag the ends of the Annotations bar in the timeline so the drawing only shows when you need it.')],
+});
+
+export function openGuide(keys) {
+  const topics = TOPICS(keys), names = Object.keys(topics);
+  const page = h('article.guide-page', { tabIndex: 0 });
+  const list = h('nav.guide-list', { 'aria-label': 'Topics' }, names.map((n) => h('button', { onclick: () => show(n) }, n)));
+  const show = (name) => {
+    page.replaceChildren(h('h3', {}, name), ...topics[name]);
+    page.scrollTop = 0;
+    for (const b of list.children) b.setAttribute('aria-pressed', String(b.textContent === name));
+  };
+  const d = dialog('Guide', h('div.guide', {}, list, page), [h('button.primary', { onclick: () => d.close() }, 'Close')]);
+  d.classList.add('wide-dialog');
+  show(names[0]);
+}

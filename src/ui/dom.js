@@ -1,0 +1,163 @@
+export const { ask, on, name: NAME } = window.cubakosc;
+
+/** h('button.primary', { onclick }, 'Save') */
+export function h(tag, props = {}, ...children) {
+  const [name, ...classes] = tag.split('.');
+  const el = document.createElement(name);
+  el.className = classes.join(' ');
+  for (const [k, v] of Object.entries(props)) {
+    if (v === null || v === undefined) continue;
+    if (k.startsWith('on')) el[k] = v;
+    else if (k in el && k !== 'list') el[k] = v;
+    else el.setAttribute(k, v);
+  }
+  el.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false));
+  return el;
+}
+
+// For the main actions, and where a picture is clearer than a word.
+const ICONS = {
+  snip: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M12 9v6M9 12h6', settings: 'M4 7h9M19 7h1M13 4h5v6h-5zM4 17h1M11 17h9M6 14h5v6H6z',
+  replay: 'M5 4v5h5M5.5 9a8 8 0 1 1-1 6M12 8v5l3 2',
+  back: 'M20 12H5M11 6l-6 6 6 6', play: 'M8 5v14l11-7z', pause: 'M8 5v14M16 5v14',
+  crop: 'M7 3v14h14M3 7h14v14', move: 'M6 4l12 8-6 1-3 6z', arrow: 'M5 19L19 5M10 5h9v9',
+  box: 'M4 6h16v12H4z', text: 'M6 6h12M12 6v13', blur: 'M5 5h4v4H5zM15 5h4v4h-4zM10 10h4v4h-4zM5 15h4v4H5zM15 15h4v4h-4z',
+};
+export function icon(name) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(NS, 'path');
+  p.setAttribute('d', ICONS[name]);
+  svg.append(p);
+  return svg;
+}
+export const iconButton = (name, label, onclick) => h('button.icon', { title: label, 'aria-label': label, onclick }, icon(name));
+
+/** A button whose fuller name (often with its shortcut) shows on hover. */
+export const wordButton = (word, label, onclick) => h('button', { title: label, 'aria-label': label, onclick }, word);
+
+export const mediaUrl = (kind, name) => `/${kind}/${encodeURIComponent(name)}`;
+
+export function clock(s, tenths = false) {
+  s = Math.max(0, s);
+  const whole = tenths ? Math.floor(s * 10) / 10 : Math.round(s);
+  const hrs = Math.floor(whole / 3600), m = Math.floor(whole / 60) % 60;
+  const sec = (whole % 60).toFixed(tenths ? 1 : 0).padStart(tenths ? 4 : 2, '0');
+  return `${hrs ? `${hrs}:${String(m).padStart(2, '0')}` : m}:${sec}`;
+}
+
+/** A row of mutually exclusive buttons. */
+export function choices(label, options, get, set) {
+  const el = h('div.choices', { role: 'group', 'aria-label': label });
+  el.sync = () => [...el.children].forEach((b, i) => b.setAttribute('aria-pressed', String(options[i][0] === get())));
+  el.append(...options.map(([value, text]) => h('button', { onclick: () => { set(value); el.sync(); } }, text)));
+  el.sync();
+  return el;
+}
+
+export const COLORS = [['#ff5a3c', 'Red'], ['#f2c14e', 'Yellow'], ['#4fc08d', 'Green'], ['#4aa3ff', 'Blue'], ['#ffffff', 'White'], ['#14181a', 'Black']];
+
+/** Opens a list of actions under `button`: { label, run, hint, icon }, a heading as a string, or null for a line. */
+export function openMenu(button, items) {
+  const el = h('div.menu', { popover: 'auto', role: 'menu' }, items.map((i) => (i === null ? h('hr') : typeof i === 'string' ? h('h3', {}, i)
+    : h('button', { role: 'menuitem', title: i.title, onclick: () => { el.hidePopover(); i.run(); } }, i.icon && icon(i.icon), h('span.grow', {}, i.label), i.hint && h('small', {}, i.hint)))));
+  document.body.append(el);
+  el.ontoggle = (e) => { if (e.newState === 'closed') el.remove(); };
+  el.onkeydown = (e) => {
+    const all = [...el.querySelectorAll('button')], step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    e.stopPropagation();
+    all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus();
+  };
+  el.showPopover();
+  const b = button.getBoundingClientRect(), up = b.bottom + el.offsetHeight > innerHeight;
+  el.style.left = `${b.left}px`;
+  el.style.top = `${up ? Math.max(0, b.top - el.offsetHeight) : b.bottom}px`;
+  el.querySelector('button')?.focus();
+}
+
+export function toggle(label, checked, onchange) {
+  const input = h('input', { type: 'checkbox', role: 'switch', checked, onchange: () => onchange(input.checked) });
+  return h('label.toggle', {}, input, h('span', {}, label));
+}
+
+let hide;
+export function notify(message, action) {
+  document.querySelector('.notice')?.remove();
+  clearTimeout(hide);
+  const el = h('div.notice', { role: 'status' }, h('span', {}, message), action && h('button', { onclick: () => { el.remove(); action.run(); } }, action.label));
+  // An open dialog sits above the page, so its messages have to live inside it.
+  (document.querySelector('dialog[open]') ?? document.body).append(el);
+  hide = setTimeout(() => el.remove(), 7000);
+}
+/** Runs a request and shows its error in plain words. Resolves to undefined on failure. */
+export const attempt = (promise) => promise.catch((e) => { notify(e.message); });
+
+export function dialog(title, body, buttons) {
+  const d = h('dialog', {}, h('h2', {}, title), body, h('div.actions', {}, buttons));
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d);
+  d.showModal();
+  return d;
+}
+
+/**
+ * Keeps `stage` at the media's shape, as large as `area` allows, and lets the user zoom in:
+ * wheel towards the pointer, drag outside the crop (or with the middle button) to move around.
+ */
+export function fitStage(area, stage, size) {
+  let zoom = 1, x = 0, y = 0;
+  const label = h('output.time');
+  const fit = () => {
+    const { w, h: hh } = size();
+    const s = Math.min((area.clientWidth - 32) / w, (area.clientHeight - 32) / hh) * zoom;
+    const width = Math.max(1, w * s), height = Math.max(1, hh * s);
+    const roomX = Math.abs(width - area.clientWidth) / 2 + 24, roomY = Math.abs(height - area.clientHeight) / 2 + 24;
+    x = zoom === 1 ? 0 : Math.min(roomX, Math.max(-roomX, x));
+    y = zoom === 1 ? 0 : Math.min(roomY, Math.max(-roomY, y));
+    Object.assign(stage.style, { width: `${width}px`, height: `${height}px`, transform: `translate(${x}px, ${y}px)` });
+    label.textContent = zoom === 1 ? 'Fit' : `${Math.round(zoom * 100)}%`;
+    area.classList.toggle('zoomed', zoom > 1);
+  };
+  /** px, py: the point to keep still, measured from the middle of the area. */
+  const zoomTo = (next, px = 0, py = 0) => {
+    next = Math.min(16, Math.max(1, next));
+    if (next < 1.02) next = 1;
+    x = px - (px - x) * (next / zoom);
+    y = py - (py - y) * (next / zoom);
+    zoom = next;
+    fit();
+  };
+  area.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const b = area.getBoundingClientRect();
+    zoomTo(zoom * (e.deltaY < 0 ? 1.25 : 0.8), e.clientX - b.left - b.width / 2, e.clientY - b.top - b.height / 2);
+  }, { passive: false });
+  area.addEventListener('pointerdown', (e) => {
+    // Drawing and cropping claim their own drags; the middle button always moves the picture.
+    if (zoom === 1 || e.target.closest('.zoom-bar') || (e.button !== 1 && (e.button !== 0 || e.defaultPrevented))) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const from = [x - e.clientX, y - e.clientY];
+    area.setPointerCapture(e.pointerId);
+    area.onpointermove = (m) => { x = from[0] + m.clientX; y = from[1] + m.clientY; fit(); };
+    area.onpointerup = area.onpointercancel = () => { area.onpointermove = area.onpointerup = area.onpointercancel = null; };
+  });
+  const keys = (e) => {
+    if (!area.isConnected) return removeEventListener('keydown', keys);
+    const step = { '=': 1.25, '+': 1.25, '-': 0.8, 0: 0 }[e.key];
+    if (!e.ctrlKey || step === undefined || document.querySelector('dialog[open]')) return;
+    e.preventDefault();
+    zoomTo(step ? zoom * step : 1);
+  };
+  addEventListener('keydown', keys);
+  area.append(h('div.zoom-bar', { role: 'group', 'aria-label': 'Preview zoom' },
+    h('button', { title: 'Zoom out (Ctrl + -)', 'aria-label': 'Zoom out', onclick: () => zoomTo(zoom * 0.8) }, '−'), label,
+    h('button', { title: 'Zoom in (Ctrl + +)', 'aria-label': 'Zoom in', onclick: () => zoomTo(zoom * 1.25) }, '+'),
+    h('button.reset', { title: 'Show everything (Ctrl + 0)', onclick: () => zoomTo(1) }, 'Fit')));
+  new ResizeObserver(fit).observe(area);
+  return fit;
+}

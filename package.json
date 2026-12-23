@@ -1,0 +1,94 @@
+{
+  "name": "cubakosc",
+  "productName": "cubakoSC",
+  "version": "0.1.0",
+  "description": "Snip, record, replay and edit your screen in one place.",
+  "private": true,
+  "type": "module",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/unit.test.js",
+    "test:e2e": "node tests/e2e.js",
+    "dist": "electron-builder --win --publish never && node scripts/release.mjs",
+    "vendor": "node scripts/vendor.mjs"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1"
+  },
+  "author": "dyrenom",
+  "build": {
+    "appId": "app.cubakosc",
+    "productName": "cubakoSC",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "vendor/ffmpeg.exe",
+        "to": "ffmpeg.exe"
+      },
+      {
+        "from": "vendor/FFMPEG-LICENSE.txt",
+        "to": "FFMPEG-LICENSE.txt"
+      },
+      {
+        "from": "build/FFMPEG-SOURCE.txt",
+        "to": "FFMPEG-SOURCE.txt"
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.txt"
+      },
+      {
+        "from": "THIRD-PARTY-NOTICES.txt",
+        "to": "THIRD-PARTY-NOTICES.txt"
+      }
+    ],
+    "directories": {
+      "output": "dist/latest",
+      "buildResources": "build"
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis",
+        "zip",
+        "portable"
+      ]
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
+    },
+    "copyright": "Copyright © 2026 dyrenom",
+    "artifactName": "cubakoSC-v${version}-windows-x64-portable.${ext}",
+    "portable": {
+      "artifactName": "cubakoSC-v${version}-windows-x64-portable.exe",
+      "splashImage": "build/splash.bmp"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "cubakoSC-v${version}-windows-x64-setup.exe",
+      "license": "LICENSE",
+      "shortcutName": "cubakoSC",
+      "uninstallDisplayName": "cubakoSC"
+    }
+  },
+  "dependencies": {
+    "koffi": "^3.5.1"
+  },
+  "license": "MIT",
+  "os": [
+    "win32"
+  ]
+}

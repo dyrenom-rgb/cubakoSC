@@ -1,0 +1,17 @@
+name: Does not work on my PC
+description: It does not start, records black, or a video does not play
+labels: [compatibility]
+body:
+  - type: input
+    attributes: { label: Windows version, placeholder: "Windows 10 22H2" }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Graphics card and processor, placeholder: "Radeon RX 7600, Ryzen 5 7600" }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Screens, placeholder: "2 screens, 2560x1440 at 125%" }
+  - type: textarea
+    attributes: { label: What does not work? }
+    validations: { required: true }
+  - type: dropdown
+    attributes: { label: Does it help to turn off playing videos with the graphics card, in Settings, options: ["Not tried", "Yes", "No"] }

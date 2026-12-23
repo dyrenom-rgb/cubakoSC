@@ -1,0 +1,9 @@
+cubakoSC runs FFmpeg 9.0.2 (full build by gyan.dev) as a separate program, ffmpeg.exe.
+It is unmodified and licensed under the GNU GPL version 3; see FFMPEG-LICENSE.txt.
+
+FFmpeg source code:      https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz
+This build, with a list  https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2
+of its libraries:        https://www.gyan.dev/ffmpeg/builds/
+SHA-256 of ffmpeg.exe:   589e50b766d251afdf181dd664d40bd94407e200b019989fd7468c7d118a28d0
+
+"ffmpeg.exe -version" lists how it was built and which libraries it contains.

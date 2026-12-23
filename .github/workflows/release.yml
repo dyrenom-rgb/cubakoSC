@@ -1,0 +1,26 @@
+# A tag such as v0.1.0 builds the downloads and puts them in a DRAFT release. A person checks and publishes it.
+name: Release
+on:
+  push: { tags: ['v*'] }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npm run vendor
+      - run: npm test
+      - run: npm run dist
+      - name: Draft release
+        shell: pwsh
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          if ("v$((Get-Content package.json | ConvertFrom-Json).version)" -ne $env:GITHUB_REF_NAME) { throw 'The tag does not match the version in package.json' }
+          $files = Get-ChildItem dist/latest -File | Where-Object Name -match '^(cubakoSC-v|SHA256SUMS)' | ForEach-Object FullName
+          gh release create $env:GITHUB_REF_NAME $files --draft --verify-tag --title "cubakoSC $env:GITHUB_REF_NAME" --notes-file docs/release/RELEASE_NOTES.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

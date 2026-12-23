@@ -1,0 +1,7 @@
+name: Idea
+description: Suggest something new
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes: { label: What would you like to do?, description: Describe what you want to achieve, and how you do it today. }
+    validations: { required: true }

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+vendor/
+Screenit Installed/
+# Notes for the assistant that helps build this
+CLAUDE.md
+# The owner's release report
+RELEASE_READINESS.md
