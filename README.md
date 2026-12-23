@@ -1,12 +1,21 @@
 # cubakoSC
 
-cubakoSC snips, records, replays and edits your screen in one app. Free, and for
-**Windows only**.
+**The add-on your Windows screen capture didn't know it needed.** Free, and for **Windows only**.
 
 ![The cubakoSC library, with recordings and screenshots](docs/images/library.png)
 
-cubakoSC takes screenshots, records your screen, saves the last moments of a game after they happen, and edits the
-results. You do not need an account, and nothing leaves your PC.
+Windows can already take a screenshot. Cute. cubakoSC picks up where it stops:
+
+- **Snip** something and paste it before anyone asks "can you send me that?"
+- **Record** a screen, all of them, or just the one window you want people to see.
+- **Replay** up to the last 2 minutes, for when the best thing ever happened and you weren't recording. Obviously.
+  (Leave instant replay on. It can't read minds.)
+- **Edit** it right there. No second program, no "I'll cut it later" lies.
+
+It works beside the Windows tools with its own shortcuts and replaces nothing. No account, no ads, and nothing leaves
+your PC. It minds its own business.
+
+<sub>cubakoSC is a separate app that you install. It is not made by, or connected to, Microsoft.</sub>
 
 ## Download
 
