@@ -251,6 +251,24 @@ const parts = {
     await assert.rejects(set('replayBadge', { show: true, x: 7, y: 0 }));
     step('replay sign follows its setting');
 
+    // Windows can close a sign from outside, for example with "End task". The app carries on, and the sign returns.
+    await app.evaluate(({ BrowserWindow }) => {
+      globalThis.crashes = [];
+      process.on('uncaughtException', (e) => globalThis.crashes.push(e.message)); // else a dialog waits for a click
+      BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('hud.html?replay')).close();
+    });
+    await until('sign closed', async () => !await bounds('hud.html?replay'));
+    const ended = await app.evaluate(() => {
+      const captures = process._getActiveHandles().filter((h) => /ffmpeg/i.test(h.spawnfile ?? ''));
+      for (const c of captures) c.kill();
+      return captures.length;
+    });
+    assert.ok(ended > 0, 'a capture was running');
+    await wait(1500);
+    assert.deepEqual(await app.evaluate(() => globalThis.crashes), [], 'no error in the main process');
+    await until('sign back', () => signAt('replay'));
+    step('a sign closed from outside comes back');
+
     // Moved by hand, from Settings.
     await page.click('text="File"');
     await page.click('.menu >> text="Settings"');

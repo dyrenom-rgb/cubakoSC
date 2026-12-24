@@ -178,6 +178,7 @@ const complain = (e) => { console.error(e); toast(e.message ?? String(e)); };
 
 const state = () => ({ ...recorder.status, settings, shotFolder: library.shots, projectFolder: library.projects, keyErrors, screens: listScreens().map(({ id, label, main, w, h }) => ({ id, label, main, w, h })) });
 function broadcast() {
+  if (quitting) return; // the windows are closing
   mainWin?.webContents.send('state', state());
   const { recording } = recorder.status;
   tray?.setToolTip(recording ? `${app.name}: recording` : settings.replayOn ? `${app.name}: instant replay on` : app.name);
@@ -205,6 +206,7 @@ function indicators() {
   return { shown, spots: indicatorSpots({ ...shown, replayPlace: replayBadge }, screen.getPrimaryDisplay().workArea) };
 }
 function syncBadges() {
+  if (quitting) return;
   const { recording, replay } = recorder.status, { shown, spots } = indicators();
   const info = { record: recording, replay: { waiting: !replay.running } };
   for (const kind of ['replay', 'record']) {
@@ -216,6 +218,7 @@ function syncBadges() {
     if (win) { win.setBounds(bounds); if (win.ready) win.webContents.send('hud', { ...info[kind], right, low }); } else {
       win = badges[kind] = floating(`hud.html?${kind}`, bounds, { clickThrough: true });
       win.webContents.once('did-finish-load', () => { win.ready = true; syncBadges(); });
+      win.on('closed', () => { if (badges[kind] === win) delete badges[kind]; }); // Windows can close it too, not only the app
     }
   }
 }

@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org). While the first number is 0, anything may still change.
 
+## 0.2.1
+
+- Fixed the error "Object has been destroyed", which came up when Windows closed the replay or recording sign while the app was running. The sign now comes back by itself.
+
 ## 0.2.0
 
 - Sound in recordings holds together when the PC is busy. It waits in a queue instead of being replaced by silence. Holes in older recordings cannot be repaired.
