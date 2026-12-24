@@ -119,7 +119,7 @@ copy, and your original stays where it is. Drag a frame around several files to 
 
 Every shortcut can be changed in **File, Settings**. Press **F1** in cubakoSC for the full guide.
 
-Videos are saved in `Videos\cubakoSC` and screenshots in `Videos\cubakoSC\Screenshots`. The originals are never changed
+Videos are saved in `Videos\cubakoSC`, screenshots in `Videos\cubakoSC\Screenshots` and projects in `Videos\cubakoSC\Projects`. The originals are never changed
 by editing; only Export makes a new file.
 
 ## Privacy and safety

@@ -11,7 +11,9 @@ Requests to the internet are blocked inside the app (`src/main/main.js`), and a 
 |---|---|---|
 | Recordings, replays and exports | `Videos\cubakoSC`, or the folder you choose | You delete them |
 | Screenshots | `Videos\cubakoSC\Screenshots`, or the folder you choose | You delete them |
-| Edits, projects and preview pictures | Beside the recordings | You delete the folder |
+| Projects | `Videos\cubakoSC\Projects`, or the folder you choose | You delete them |
+| Copies of edited pictures you drag out | A `dragged` folder with the app's settings | cubakoSC next starts |
+| Edits and preview pictures | `%APPDATA%\cubakoSC` | You delete that folder |
 | Settings | `%APPDATA%\cubakoSC` | You delete that folder. Uninstalling leaves it |
 | Copied screenshots | The Windows clipboard | Something else is copied |
 

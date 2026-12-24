@@ -1,4 +1,4 @@
-Steadier sound in recordings, and a timeline that cuts each track by itself.
+Steadier sound in recordings, a timeline that cuts each track by itself, and quicker ways to get a picture out.
 
 - **Sound:** recording is rebuilt so that sound waits instead of breaking up when the PC is busy. Desktop sound is now in stereo, just as it plays. Gaps in older recordings cannot be repaired.
 - **Voice only**, in the Clean tab, keeps speech and turns down keyboard, clicks and other noise.
@@ -6,6 +6,10 @@ Steadier sound in recordings, and a timeline that cuts each track by itself.
 - Trim one track, or the whole clip with **Ripple** on.
 - Select several pieces with Ctrl and click or by dragging a frame. **Arrange** brings layers forward or sends them to the back.
 - In the Library, drag a frame around files to select them.
+- **Pictures:** one button copies the edited picture, or drags it straight into a chat, a folder or a web page. The Library shows pictures the way you edited them; the originals are not changed.
+- **Right-click menus** in the Library, on the timeline, on the video and in the picture editor.
+- **Projects** have a folder of their own, under File, Show projects folder. Older projects still open.
+- The pointer in a snip is large and easy to see.
 
 cubakoSC snips, records, replays and edits your screen in one free app, for **64-bit Windows 10 and 11 only**. To update, quit cubakoSC and run the new setup. Your captures and settings stay.
 
