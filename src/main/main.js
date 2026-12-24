@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, ClipboardItem, desktopCapturer, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, protocol, screen, session, shell, Tray } from 'electron';
-import { existsSync, watch } from 'node:fs';
+import { existsSync, mkdirSync, watch } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -176,7 +176,7 @@ const complain = (e) => { console.error(e); toast(e.message ?? String(e)); };
 
 // ---- state shared with the UI ----
 
-const state = () => ({ ...recorder.status, settings, shotFolder: library.shots, keyErrors, screens: listScreens().map(({ id, label, main, w, h }) => ({ id, label, main, w, h })) });
+const state = () => ({ ...recorder.status, settings, shotFolder: library.shots, projectFolder: library.projects, keyErrors, screens: listScreens().map(({ id, label, main, w, h }) => ({ id, label, main, w, h })) });
 function broadcast() {
   mainWin?.webContents.send('state', state());
   const { recording } = recorder.status;
@@ -230,13 +230,10 @@ function arrange() {
   });
 }
 
-function useFolder(dir, shots = settings.shotFolder) {
-  try { library = new Library(dir, shots ?? undefined); } catch (e) {
-    if (!shots) throw e;
-    // The screenshots folder may be on a drive that is not plugged in; that must not take the videos with it.
-    console.error('Screenshots folder:', e.message);
-    library = new Library(dir);
-  }
+function useFolder(dir, shots = settings.shotFolder, projects = settings.projectFolder) {
+  // These two may be on a drive that is not plugged in; that must not take the videos with them.
+  const usable = (d) => { try { if (d) mkdirSync(d, { recursive: true }); return d ?? undefined; } catch (e) { console.error('Folder not available:', e.message); return undefined; } };
+  library = new Library(dir, usable(shots), usable(projects));
   watchers.splice(0).forEach((w) => w.close());
   let timer;
   for (const d of library.dirs) {
@@ -264,6 +261,7 @@ async function setSetting(key, value) {
   if (key === 'keys' && new Set(Object.values(value)).size < Object.keys(value).length) throw new Error('Each shortcut needs its own keys.');
   if (key === 'folder') useFolder(value);
   if (key === 'shotFolder') useFolder(library.dir, value);
+  if (key === 'projectFolder') useFolder(library.dir, undefined, value);
   settings[key] = value;
   saveSettings(settings);
   if (key === 'keys') registerKeys();
@@ -520,8 +518,8 @@ const requests = {
   // While new keys are being chosen, the current ones must reach the settings window instead of acting.
   pauseKeys: (paused) => { if (paused) globalShortcut.unregisterAll(); else registerKeys(); },
   pickFolder: async (key) => {
-    if (!['folder', 'shotFolder'].includes(key)) throw new Error('Not allowed');
-    const r = await dialog.showOpenDialog(mainWin, { properties: ['openDirectory', 'createDirectory'], defaultPath: key === 'folder' ? settings.folder : library.shots });
+    if (!['folder', 'shotFolder', 'projectFolder'].includes(key)) throw new Error('Not allowed');
+    const r = await dialog.showOpenDialog(mainWin, { properties: ['openDirectory', 'createDirectory'], defaultPath: { folder: settings.folder, shotFolder: library.shots, projectFolder: library.projects }[key] });
     if (!r.canceled) await setSetting(key, r.filePaths[0]);
   },
   snip: () => { openOverlay({ fromApp: true }); },
@@ -575,13 +573,14 @@ const requests = {
     for (const f of r.filePaths) names.push(await library.import(f));
     return names;
   },
+  openFolder: async (which) => { const problem = await shell.openPath(which === 'projects' ? library.projects : library.dir); if (problem) throw new Error(problem); },
   newProject: (names) => library.newProject(names),
   openProject: async () => {
-    const r = await dialog.showOpenDialog(mainWin, { properties: ['openFile'], defaultPath: settings.folder, filters: [{ name: `${app.name} projects`, extensions: ['cubakosc', 'screenit'] }] });
+    const r = await dialog.showOpenDialog(mainWin, { properties: ['openFile'], defaultPath: library.projects, filters: [{ name: `${app.name} projects`, extensions: ['cubakosc', 'screenit'] }] });
     if (r.canceled) return null;
     const [file] = r.filePaths;
     // A project from elsewhere joins the library, where its clips are looked up.
-    return path.dirname(file).toLowerCase() === path.resolve(settings.folder).toLowerCase() ? path.basename(file) : library.import(file);
+    return library.dirs.some((d) => d.toLowerCase() === path.dirname(file).toLowerCase()) ? path.basename(file) : library.import(file);
   },
   recentEdits: async () => (await library.edits()).slice(0, 8).map(({ name, modified }) => ({ name, modified })),
   loadEdit: (name) => library.loadEdit(name),

@@ -50,6 +50,7 @@ async function openFileMenu() {
   openMenu(fileButton, [
     { label: 'New project', hint: 'Ctrl+N', run: newProject },
     { label: 'Open project', hint: 'Ctrl+O', run: openProject },
+    { label: 'Show projects folder', run: () => attempt(ask('openFolder', 'projects')) },
     { label: 'Import video or audio', run: () => attempt(ask('importClips')) },
     ...(recent.length ? [null, 'Recent edits', ...recent.map(({ name, modified }) => ({ label: name.replace(/\.[^.]+$/, ''), title: name, hint: when(modified), run: () => open(name) }))] : []),
     null,
@@ -65,7 +66,10 @@ function about() {
 }
 async function newProject() {
   const names = await pickMedia('New project', 'Create project');
-  const made = names && await attempt(ask('newProject', names));
+  if (names) await projectFrom(names);
+}
+async function projectFrom(names) {
+  const made = await attempt(ask('newProject', names));
   if (made) open(made);
 }
 async function openProject() {
@@ -226,6 +230,23 @@ grid.addEventListener('pointerdown', (e) => {
   document.activeElement?.blur();
   selectFrame(grid, e, cards(), (hit) => choose(hit ? [...(adding ? before : []), ...hit.map((c) => c.dataset.name)] : before), () => { if (!adding) unpick(); });
 });
+grid.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const name = e.target.closest('.item')?.dataset.name, item = items.find((i) => i.name === name);
+  if (!item) return openMenu(e, [
+    { label: 'Import', run: () => attempt(ask('importClips')) }, { label: 'New project', hint: 'Ctrl+N', run: newProject }, null,
+    ...(cards().length ? [{ label: 'Select all', hint: 'Ctrl+A', run: pickAll }] : []),
+    { label: 'Show library folder', run: () => attempt(ask('openFolder', 'library')) }, { label: 'Show projects folder', run: () => attempt(ask('openFolder', 'projects')) }]);
+  // On one of several selected files the menu is for all of them, otherwise only for the file under the mouse.
+  if (picked.has(name) && picked.size > 1) {
+    const videos = [...picked].filter((n) => items.find((i) => i.name === n)?.kind === 'video');
+    return openMenu(e, [`${picked.size} selected`, ...(videos.length ? [{ label: videos.length === 1 ? 'New project from the video' : `New project from ${videos.length} videos`, run: () => projectFrom(videos) }] : []),
+      { label: 'Rename', run: () => renamePicked() }, { label: 'Move to folder', run: () => movePicked() }, { label: 'Clear selection', hint: 'Esc', run: unpick }, null, { label: 'Delete', hint: 'Delete', run: () => trashPicked() }]);
+  }
+  openMenu(e, [{ label: 'Open', run: () => open(name) }, ...(item.kind === 'video' ? [{ label: 'New project from this video', run: () => projectFrom([name]) }] : []), { label: 'Show in folder', run: () => attempt(ask('reveal', name)) }, null,
+    { label: 'Rename', run: () => rename(name, name.replace(/\.[^.]+$/, '')) }, { label: 'Move to folder', run: () => movePicked([name]) }, { label: picked.has(name) ? 'Deselect' : 'Select', run: () => pick(name) }, null,
+    { label: 'Delete', run: () => trashPicked([name]) }]);
+});
 function unpick() { picked.clear(); from = null; showPicked(); }
 
 const countOf = (n) => (n === 1 ? '1 item' : `${n} items`);
@@ -239,16 +260,16 @@ function confirm(title, lines, word, run) {
   const d = dialog(title, h('div', {}, lines.filter(Boolean).map((t) => h('p', {}, t))), [
     h('button', { onclick: () => d.close() }, 'Cancel'), h('button.primary', { onclick: () => { d.close(); run(); } }, word)]);
 }
-async function trashPicked() {
-  const names = [...picked], used = await attempt(ask('usedIn', names));
+async function trashPicked(names = [...picked]) {
+  const used = await attempt(ask('usedIn', names));
   if (!used) return;
   confirm(`Delete ${countOf(names.length)}?`, [`${names.length === 1 ? 'It goes' : 'They go'} to the Recycle Bin, where you can restore ${names.length === 1 ? 'it' : 'them'}.`, usedText(used)], 'Delete', async () => {
     const r = await attempt(ask('trashAll', names));
     if (r) report((n) => `${countOf(n)} moved to the Recycle Bin`, r);
   });
 }
-async function movePicked() {
-  const names = [...picked], used = await attempt(ask('usedIn', names));
+async function movePicked(names = [...picked]) {
+  const used = await attempt(ask('usedIn', names));
   if (!used) return;
   const move = async () => {
     const r = await attempt(ask('moveAll', names));
@@ -280,7 +301,7 @@ function renamePicked() {
 }
 addEventListener('keydown', (e) => {
   if (main.classList.contains('editing') || document.querySelector('dialog[open]') || e.target.closest('input, select')) return;
-  const run = e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a' ? pickAll : picked.size ? { Escape: unpick, Delete: trashPicked }[e.key] : null;
+  const run = e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a' ? pickAll : picked.size ? { Escape: unpick, Delete: () => trashPicked() }[e.key] : null;
   if (run) { e.preventDefault(); run(); }
 });
 // A file dropped back on the app itself does nothing.
@@ -452,7 +473,7 @@ function openSettings() {
     h('h3', {}, 'Recording'), flag('pcAudio', 'Record desktop sound'), flag('mic', 'Record microphone'), h('div.row', {}, h('span', {}, 'Smoothness'), fps),
     h('h3', {}, 'On-screen indicators'), badgeRow('recordBadge', 'While recording'), badgeRow('replayBadge', 'While instant replay is on'),
     h('div.row', {}, h('span', {}, 'They never appear in your videos.'), moveButton),
-    h('h3', {}, 'Storage'), folderRow('folder', 'Videos and projects', () => state.settings.folder), folderRow('shotFolder', 'Screenshots', () => state.shotFolder),
+    h('h3', {}, 'Storage'), folderRow('folder', 'Videos', () => state.settings.folder), folderRow('shotFolder', 'Screenshots', () => state.shotFolder), folderRow('projectFolder', 'Projects', () => state.projectFolder),
     flag('saveShots', 'Save every screenshot as a file. When off, it is only copied, ready to paste'),
     h('h3', {}, 'Playback'), flag('gpuVideo', `Use the graphics card to play videos. If they stay black or freeze, turn this off and restart ${NAME}`),
     h('h3', {}, 'App'), h('div.row', {}, h('span', {}, 'Appearance'), theme),

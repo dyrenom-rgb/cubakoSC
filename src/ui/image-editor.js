@@ -1,4 +1,4 @@
-import { ask, attempt, choices, dragPicture, fitStage, h, icon, iconButton, mediaUrl, notify, wordButton } from './dom.js';
+import { ask, attempt, choices, dragPicture, fitStage, h, icon, iconButton, mediaUrl, notify, openMenu, wordButton } from './dom.js';
 import { exported, saveTo } from './save-to.js';
 import { actionFor, comboOf, keyOf } from '../shared/shortcuts.js';
 import { colorPick } from './color.js';
@@ -157,6 +157,28 @@ export async function openImageEditor(host, name, { back, settings, set }) {
   };
   const limit = (v, [lo, hi]) => Math.min(hi, Math.max(lo, v));
 
+  /** The topmost shape at a point, or -1. */
+  function under(x, y) {
+    const pad = unit * 4;
+    return doc.items.findLastIndex((i) => { const p = place(i, bounds(i)), [lx, ly] = toLocal(p, x, y); return Math.abs(lx) <= p.w / 2 + pad && Math.abs(ly) <= p.h / 2 + pad; });
+  }
+  area.oncontextmenu = (e) => {
+    if (e.target.matches('input')) return;
+    e.preventDefault();
+    const hit = under(...at(e)), key = (id) => keyOf(id, settings().shortcuts), act = (id, label) => ({ label, hint: key(id), run: DO[id] });
+    if (hit < 0) return openMenu(e, [{ label: 'Copy picture', hint: key('copy'), run: copy }, act('savePng', 'Save as PNG'), act('saveJpg', 'Save as JPG'), null,
+      ...(undo.length ? [act('undo', 'Undo')] : []), ...(redo.length ? [act('redo', 'Redo')] : []), ...TOOLS.map(([id, label]) => act(`tool${id[0].toUpperCase()}${id.slice(1)}`, label))]);
+    pickTool('move');
+    selected = hit;
+    draw();
+    const moveTo = (to) => () => { const [i] = doc.items.splice(selected, 1); selected = to === 'front' ? doc.items.push(i) - 1 : (doc.items.unshift(i), 0); commit(); };
+    openMenu(e, [{ label: 'Duplicate', run: () => {
+      const i = structuredClone(item()), by = unit * 8;
+      for (const k of ['x1', 'y1', 'x2', 'y2']) if (i[k] !== undefined) i[k] += by;
+      selected = doc.items.push(i) - 1;
+      commit();
+    } }, ...(doc.items.length > 1 ? [{ label: 'Bring to front', run: moveTo('front') }, { label: 'Send to back', run: moveTo('back') }] : []), null, act('remove', 'Delete')]);
+  };
   canvas.onpointerdown = (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
@@ -164,8 +186,7 @@ export async function openImageEditor(host, name, { back, settings, set }) {
     if (tool === 'text') return typeText(x, y);
     let item, step;
     if (tool === 'move') {
-      const pad = unit * 4;
-      selected = doc.items.findLastIndex((i) => { const p = place(i, bounds(i)), [lx, ly] = toLocal(p, x, y); return Math.abs(lx) <= p.w / 2 + pad && Math.abs(ly) <= p.h / 2 + pad; });
+      selected = under(x, y);
       draw();
       item = doc.items[selected];
       if (!item) return;
@@ -226,9 +247,9 @@ export async function openImageEditor(host, name, { back, settings, set }) {
     c.drawImage(full, 0, 0, out.width, out.height);
     return encode(out, 'image/jpeg', 0.85);
   }
-  const mime = () => (settings().imageType === 'jpg' ? 'image/jpeg' : 'image/png');
-  const save = () => attempt((async () => {
-    const ext = settings().imageType, made = await ask('saveImage', { bytes: await output(mime()), ext, from: name });
+  const mime = (ext = settings().imageType) => (ext === 'jpg' ? 'image/jpeg' : 'image/png');
+  const save = (ext = settings().imageType) => attempt((async () => {
+    const made = await ask('saveImage', { bytes: await output(mime(ext)), ext, from: name });
     if (made) exported('Saved as', made);
   })());
   const copy = () => attempt((async () => { await ask('copyImage', await output('image/png')); notify('Copied. Paste it anywhere.'); })());
@@ -251,7 +272,7 @@ export async function openImageEditor(host, name, { back, settings, set }) {
       e.preventDefault(); // Windows takes over, with the real file
       attempt(ready.then((picture) => { if (pressed) return ask('dragHeld', picture); }));
     } }, icon('grip'), 'Copy or drag');
-  const saveButton = h('button.primary', { onclick: save });
+  const saveButton = h('button.primary', { onclick: () => save() });
   const typePick = h('select', { 'aria-label': 'Picture format', title: 'Picture format', onchange: async () => { await set('imageType', typePick.value); showType(); } },
     h('option', { value: 'png' }, 'PNG'), h('option', { value: 'jpg' }, 'JPG'));
   const showType = () => { typePick.value = settings().imageType; saveButton.textContent = `Save as ${settings().imageType.toUpperCase()}`; };

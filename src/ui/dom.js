@@ -59,8 +59,8 @@ export function choices(label, options, get, set) {
 
 export const COLORS = [['#ff5a3c', 'Red'], ['#f2c14e', 'Yellow'], ['#4fc08d', 'Green'], ['#4aa3ff', 'Blue'], ['#ffffff', 'White'], ['#14181a', 'Black']];
 
-/** Opens a list of actions under `button`: { label, run, hint, icon }, a heading as a string, or null for a line. */
-export function openMenu(button, items) {
+/** Opens a list of actions under a button, or at the mouse for a right click: { label, run, hint, icon }, a heading as a string, or null for a line. */
+export function openMenu(from, items) {
   const el = h('div.menu', { popover: 'auto', role: 'menu' }, items.map((i) => (i === null ? h('hr') : typeof i === 'string' ? h('h3', {}, i)
     : h('button', { role: 'menuitem', title: i.title, onclick: () => { el.hidePopover(); i.run(); } }, i.icon && icon(i.icon), h('span.grow', {}, i.label), i.hint && h('small', {}, i.hint)))));
   document.body.append(el);
@@ -73,8 +73,8 @@ export function openMenu(button, items) {
     all[(all.indexOf(document.activeElement) + step + all.length) % all.length].focus();
   };
   el.showPopover();
-  const b = button.getBoundingClientRect(), up = b.bottom + el.offsetHeight > innerHeight;
-  el.style.left = `${b.left}px`;
+  const b = from.getBoundingClientRect?.() ?? { left: from.clientX, top: from.clientY, bottom: from.clientY }, up = b.bottom + el.offsetHeight > innerHeight;
+  el.style.left = `${Math.max(0, Math.min(b.left, innerWidth - el.offsetWidth))}px`;
   el.style.top = `${up ? Math.max(0, b.top - el.offsetHeight) : b.bottom}px`;
   el.querySelector('button')?.focus();
 }

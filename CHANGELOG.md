@@ -6,6 +6,8 @@ Versions follow [Semantic Versioning](https://semver.org). While the first numbe
 
 - The picture editor has one button to copy the edited picture or drag it into another program, and one to save it as PNG or JPG.
 - The library shows pictures the way you edited them. The original files stay as they were.
+- Projects are kept in a folder of their own, Projects, which you can open from the File menu and move under Settings, Storage. Projects you already have stay where they are and still open.
+- Right-click menus in the library, on the timeline, on the video and in the picture editor.
 - The pointer in a snip is large and white with a black edge, and the screen behind it is darker.
 
 ## 0.2.0

@@ -35,6 +35,7 @@ const VALID = {
   swatches: (v) => Array.isArray(v) && v.length <= 12 && v.every((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/.test(c)),
   shortcuts: (v) => v && typeof v === 'object' && Object.entries(v).every(([k, c]) => Object.hasOwn(ACTIONS, k) && typeof c === 'string' && c.length < 40),
   shotFolder: (v) => v === null || (typeof v === 'string' && path.isAbsolute(v)),
+  projectFolder: (v) => v === null || (typeof v === 'string' && path.isAbsolute(v)),
   layout: (v) => v && ['side', 'timeline'].every((k) => size(v[k])) && Object.entries(v.rows ?? {}).every(([k, n]) => ROWS.includes(k) && size(n)),
   folder: (v) => typeof v === 'string' && path.isAbsolute(v),
   keys: (v) => v && Object.keys(DEFAULT_KEYS).every((k) => typeof v[k] === 'string' && v[k]),
@@ -69,6 +70,7 @@ export function loadSettings() {
     startWithWindows: false,
     folder: defaultFolder(),
     shotFolder: null, // null: "Screenshots" inside the folder above
+    projectFolder: null, // null: "Projects" inside it
     exportTo: 'library', // or 'ask', or a folder
     imageType: 'png', // what edited pictures are saved and dragged out as
     guides: { grid: false, safe: false, centre: false, snap: true },
@@ -87,7 +89,7 @@ export function loadSettings() {
     // Keys of tools that no longer exist must not cost the user the others.
     if (saved.shortcuts) saved.shortcuts = Object.fromEntries(Object.entries(saved.shortcuts).filter(([k]) => Object.hasOwn(ACTIONS, k)));
     if (saved.keys) saved.keys = { ...DEFAULT_KEYS, ...saved.keys };
-    if (PORTABLE_DATA) for (const k of ['folder', 'shotFolder']) if (typeof saved[k] === 'string') saved[k] = path.resolve(APP_DIR, saved[k]);
+    if (PORTABLE_DATA) for (const k of ['folder', 'shotFolder', 'projectFolder']) if (typeof saved[k] === 'string') saved[k] = path.resolve(APP_DIR, saved[k]);
     for (const k of Object.keys(settings)) if (k in saved && VALID[k](saved[k])) settings[k] = saved[k];
   } catch { /* first run, or an unreadable file: defaults */ }
   return settings;
@@ -101,7 +103,7 @@ export function saveSettings(settings) {
   mkdirSync(path.dirname(FILE()), { recursive: true });
   // A folder inside the portable app is stored relative to it, so a new drive letter does not matter.
   if (PORTABLE_DATA) {
-    for (const k of ['folder', 'shotFolder']) {
+    for (const k of ['folder', 'shotFolder', 'projectFolder']) {
       const inside = settings[k] && path.relative(APP_DIR, settings[k]);
       if (inside && !inside.startsWith('..') && !path.isAbsolute(inside)) settings = { ...settings, [k]: inside };
     }

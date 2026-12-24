@@ -25,11 +25,12 @@ export async function eachOf(names, work) {
 }
 
 export class Library {
-  /** `shots` is where screenshots go. Both folders show as one library, so a name is used only once across them. */
-  constructor(dir, shots = path.join(dir, 'Screenshots')) {
+  /** `shots` is where screenshots go, `projects` where projects go. All show as one library, so a name is used only once across them. */
+  constructor(dir, shots = path.join(dir, 'Screenshots'), projects = path.join(dir, 'Projects')) {
     this.dir = dir;
     this.shots = shots;
-    this.dirs = [...new Set([dir, shots].map((d) => path.resolve(d)))];
+    this.projects = projects;
+    this.dirs = [...new Set([dir, shots, projects].map((d) => path.resolve(d)))];
     this.cache = path.join(app.getPath('userData'), 'cache');
     this.pending = new Map();
     this.infos = new Map();
@@ -37,6 +38,7 @@ export class Library {
     this.queue = [];
     mkdirSync(dir, { recursive: true });
     mkdirSync(shots, { recursive: true });
+    mkdirSync(projects, { recursive: true });
     mkdirSync(this.cache, { recursive: true });
     mkdirSync(path.dirname(EDIT_FILE('x')), { recursive: true });
   }
@@ -159,7 +161,7 @@ export class Library {
   /** Every saved timeline whose video or project still exists, newest first. */
   async edits() {
     const dir = path.dirname(EDIT_FILE('x'));
-    const names = [...(await fs.readdir(dir)).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)), ...(await fs.readdir(this.dir)).filter((f) => /\.(cubakosc|screenit)$/i.test(f))];
+    const names = [...(await fs.readdir(dir)).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)), ...new Set((await Promise.all(this.dirs.map((d) => fs.readdir(d).catch(() => [])))).flat().filter((f) => /\.(cubakosc|screenit)$/i.test(f)))];
     const found = await Promise.all(names.map(async (name) => {
       try {
         if (!existsSync(this.file(name))) return null;
@@ -185,18 +187,18 @@ export class Library {
     const name = String(base).trim().replace(/\.+$/, '');
     if (!name) throw new Error('Type a name first.');
     this.file(`${name}.cubakosc`); // refuses names that are not plain file names
-    return this.create(this.unique(name, '.cubakosc'), (tmp) => fs.writeFile(tmp, JSON.stringify(edit)));
+    return this.create(this.unique(name, '.cubakosc', this.projects), (tmp) => fs.writeFile(tmp, JSON.stringify(edit)));
   }
   async newProject(names) {
     const clips = [];
     for (const name of names) clips.push(newClip(clips.length + 1, name, (await this.info(name)).duration));
     if (!clips.length) throw new Error('Choose at least one video.');
-    return this.create(this.newFile('Project', '.cubakosc'), (tmp) => fs.writeFile(tmp, JSON.stringify(newEdit(clips))));
+    return this.create(this.newFile('Project', '.cubakosc', this.projects), (tmp) => fs.writeFile(tmp, JSON.stringify(newEdit(clips))));
   }
 
   async import(source) {
     const { name, ext } = path.parse(source);
-    return this.create(this.unique(name, ext.toLowerCase()), (tmp) => fs.copyFile(source, tmp));
+    return this.create(this.unique(name, ext.toLowerCase(), kindOf(source) === 'project' ? this.projects : this.dir), (tmp) => fs.copyFile(source, tmp));
   }
 
   /** Small derived files (thumbnails, filmstrips, mic tracks), rebuilt whenever the original changes. */

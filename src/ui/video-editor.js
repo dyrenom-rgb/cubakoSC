@@ -318,7 +318,13 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     e.stopPropagation();
     setBrush(brush.size + ((e.deltaY || e.deltaX) < 0 ? 0.004 : -0.004));
   }, { passive: false });
-  glass.oncontextmenu = (e) => e.preventDefault();
+  area.oncontextmenu = (e) => {
+    if (e.target.matches('input, textarea')) return;
+    e.preventDefault();
+    if (tab === 'paint') return;
+    openMenu(e, [act('play', playing ? 'Pause' : 'Play'), act('exportFrame', 'Save this frame as a picture'), null, act('addText', 'Add text'), act('addVideo', 'Add a video layer'), null,
+      act('grid', 'Grid'), act('safe', 'Safe zones'), act('centre', 'Centre lines'), act('snap', 'Snapping')]);
+  };
   function stroke(e, px, py) {
     if (playing) setPlaying(false);
     if (brush.tool === 'eraser') {
@@ -568,6 +574,23 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     const near = [0, t, total(), ...edit.markers.map((m) => m.at), ...cutsOf(edit.clips)].find((x) => Math.abs(x - at) * pps() < 7);
     return near ?? at;
   }
+  const act = (id, label) => ({ label, hint: keyOf(id, settings().shortcuts), run: DO[id] });
+  /** A right click selects what is under it, unless that is part of the selection already. */
+  scroller.oncontextmenu = (e) => {
+    e.preventDefault();
+    const el = e.target.closest('.piece');
+    if (!el) return openMenu(e, [act('addClips', 'Add clips'), act('addVideo', 'Add a video layer'), act('addAudio', 'Add an audio layer'), act('addText', 'Add text'), act('marker', 'Add a marker at the playhead'), null,
+      act('setIn', 'Set the in point'), act('setOut', 'Set the out point'), ...(span() ? [act('clearInOut', 'Clear in and out')] : []), null,
+      ...(undo.length ? [act('undo', 'Undo')] : []), ...(redo.length ? [act('redo', 'Redo')] : []), act('selectAll', 'Select everything')]);
+    if (playing) setPlaying(false);
+    if (!isPicked(pickedFrom(el))) pick(pickedFrom(el));
+    const list = selection(), sound = heard(), onTop = list.some((p) => p.kind === 'layer' || p.kind === 'text');
+    openMenu(e, [...(list.length > 1 ? [`${list.length} selected`] : []),
+      ...(list.some((p) => PART[p.kind] || p.kind === 'layer' || p.kind === 'audio') ? [act('split', 'Split at the playhead')] : []),
+      ...(sound ? [act('mute', sound.sounds.every((s) => s.muted) ? 'Unmute' : 'Mute')] : []),
+      ...(onTop ? [null, act('toFront', 'Bring to front'), act('forward', 'Bring forward'), act('backward', 'Send backward'), act('toBack', 'Send to back')] : []), null,
+      act('remove', 'Delete'), act('rippleRemove', 'Ripple delete')]);
+  };
   scroller.onpointerdown = (e) => {
     if (e.button !== 0 || e.target.closest('button')) return;
     const el = e.target.closest('.piece'), { inout } = e.target.dataset;

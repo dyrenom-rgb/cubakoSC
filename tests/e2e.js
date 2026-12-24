@@ -636,8 +636,24 @@ const parts = {
     await page.click('.picker button:has-text("Beta")');
     await page.click('text="Create project"');
     await until('project open', async () => await page.locator('.clip').count() === 2);
-    const [project] = await files(/cubakosc$/);
+    const [project] = await files(/cubakosc$/, path.join(lib, 'Projects'));
     assert.equal(await page.locator('.wave').count(), 2, 'PC sound and microphone have their own rows');
+    assert.deepEqual(await files(/cubakosc$/), [], 'projects have a folder of their own');
+    // Right click on the timeline selects the piece and offers its actions.
+    const offered = () => page.locator('.menu button .grow').allTextContents();
+    await page.locator('.clip').nth(1).click({ button: 'right' });
+    assert.equal(await page.locator('.clip').nth(1).getAttribute('aria-pressed'), 'true');
+    assert.deepEqual((await offered()).filter((x) => x !== 'Mute'), ['Split at the playhead', 'Delete', 'Ripple delete']);
+    await snap('menu-timeline');
+    await page.click('.menu >> text="Ripple delete"');
+    await until('clip gone', async () => await page.locator('.clip').count() === 1);
+    await page.locator('.ruler').click({ button: 'right' });
+    await page.click('.menu >> text="Undo"');
+    await until('clip back', async () => await page.locator('.clip').count() === 2);
+    await page.locator('.area').click({ button: 'right' });
+    assert.ok((await offered()).includes('Save this frame as a picture'));
+    await page.keyboard.press('Escape');
+    step('right-click menus in the video editor');
     step(`new project: ${project}`);
     // A clip's edge trims it.
     const c1 = await box('.clip', 1);
@@ -686,7 +702,7 @@ const parts = {
     await snap('paint');
     await page.click('text="Eraser"');
     await page.mouse.click(...on(0.25, 0.6));
-    const saved = () => fs.readFile(path.join(lib, project), 'utf8').then(JSON.parse);
+    const saved = () => fs.readFile(path.join(lib, 'Projects', project), 'utf8').then(JSON.parse);
     await until('one stroke left', async () => (await saved()).paint?.strokes.length === 1);
     await page.keyboard.press('Control+z');
     await until('stroke back', async () => (await saved()).paint?.strokes.length === 2);
@@ -722,7 +738,7 @@ const parts = {
     await snap('guide');
     await page.keyboard.press('Escape');
     // Open project: one from another folder joins the library.
-    await fs.copyFile(path.join(lib, project), path.join(dir, 'Elsewhere.screenit'));
+    await fs.copyFile(path.join(lib, 'Projects', project), path.join(dir, 'Elsewhere.screenit'));
     await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, path.join(dir, 'Elsewhere.screenit'));
     await page.keyboard.press('Control+o');
     await until('opened from elsewhere', async () => await page.locator('.editor-bar h1').textContent() === 'Elsewhere' && await page.locator('.clip').count() === 2);
@@ -1096,6 +1112,29 @@ const parts = {
     await until('saved JPG', () => shotFiles(/^Edit.*jpg$/));
     await snap('image-export-buttons');
 
+    // Right click on a shape selects it and offers what can be done with it; the picture has its own menu.
+    const S = await page.locator('.stage').boundingBox();
+    const right = (x, y) => page.mouse.click(S.x + S.width * x, S.y + S.height * y, { button: 'right' });
+    const shapes = async () => { await wait(100); await until('saved', async () => await page.locator('output.saved').textContent() === 'Saved'); return (await ask('loadEdit', 'Shot.png')).picture.items; };
+    const n = (await shapes()).length;
+    await right(0.37, 0.2);
+    await snap('menu-shape');
+    await page.click('.menu >> text="Duplicate"');
+    assert.equal((await shapes()).length, n + 1);
+    await page.keyboard.press('Control+z');
+    await right(0.37, 0.2);
+    await page.click('.menu >> text="Bring to front"');
+    assert.equal((await shapes()).at(-1).type, 'blur');
+    await right(0.37, 0.2);
+    await page.click('.menu >> text="Delete"');
+    assert.equal((await shapes()).length, n - 1);
+    // With the button set to JPG, asking for PNG still gives PNG.
+    const pngs = (await shotFiles(/^Edit.*png$/)).length;
+    await right(0.95, 0.9);
+    await page.click('.menu >> text="Save as PNG"');
+    await until('PNG from the menu', async () => (await shotFiles(/^Edit.*png$/)).length === pngs + 1);
+    step('right-click menus in the picture editor');
+
     // The library shows the edit, at once after leaving, and the original again when everything is undone.
     const card = () => page.evaluate(async () => { const i = document.querySelector('[data-name="Shot.png"] .open img'); i.loading = 'eager'; await i.decode(); return [i.naturalWidth, i.naturalHeight]; });
     const leave = async () => { await page.click('[aria-label="Back to library"]'); await page.waitForSelector('[data-name="Shot.png"] .open img'); };
@@ -1266,7 +1305,7 @@ const parts = {
     await page.click('text="Save as project"');
     await page.locator('input[aria-label="Project name"]').fill('My project');
     await page.keyboard.press('Enter');
-    await until('project', () => files(/^My project\.cubakosc$/));
+    await until('project', () => files(/^My project\.cubakosc$/, path.join(lib, 'Projects')));
     await page.click('text="File"');
     await page.click('.menu >> text="Settings"');
     await page.click('text="Editing shortcuts"');
@@ -1582,6 +1621,7 @@ $f.Add_Shown({ [Console]::Out.WriteLine('ready') })
     await page.click('[aria-label="Back to library"]');
     await fs.rm(path.join(lib, 'Look.png'));
     await until('picture gone from the library', () => page.evaluate(() => !document.querySelector('[data-name="Look.png"]')));
+    await wait(800); // the list redraws once more when the folder settles
 
     // A drag must not hold up a recording, however long it takes.
     await ask('record');
@@ -1682,6 +1722,33 @@ $f.Add_Shown({ [Console]::Out.WriteLine('ready') })
     await page.click('.bar >> text="Done"');
 
     // Renaming, with one number already in use and a project that plays two of them.
+    // Right-click menus: one file, several files, and an empty place.
+    const offered = () => page.locator('.menu button .grow').allTextContents();
+    await page.click('[aria-label="Open C"]', { button: 'right' });
+    assert.deepEqual(await offered(), ['Open', 'New project from this video', 'Show in folder', 'Rename', 'Move to folder', 'Select', 'Delete']);
+    await snap('menu-library');
+    await page.click('.menu >> text="Select"');
+    await page.click('[aria-label="Select D"]');
+    await page.click('[aria-label="Open D"]', { button: 'right' });
+    assert.deepEqual(await offered(), ['New project from 2 videos', 'Rename', 'Move to folder', 'Clear selection', 'Delete']);
+    await page.click('.menu >> text="Clear selection"');
+    assert.equal(await page.locator('.item.picked').count(), 0);
+    await page.locator('.cards').first().evaluate((el) => el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 5000, clientY: 5000 })));
+    assert.ok((await offered()).includes('Show projects folder'));
+    assert.ok(await page.locator('.menu').last().evaluate((m) => { const b = m.getBoundingClientRect(); return b.right <= innerWidth && b.top >= 0; }), 'a menu stays inside the window');
+    await page.keyboard.press('Escape');
+    step('right-click menus in the library');
+
+    // Projects can go to a folder the user chose, and one that an earlier version kept beside the videos still opens.
+    const elsewhere = path.join(dir, 'My projects');
+    await ask('set', ['projectFolder', elsewhere]);
+    const old = await ask('newProject', ['C.mp4']);
+    await fs.rename(path.join(elsewhere, old), path.join(lib, old));
+    assert.equal((await ask('loadEdit', old)).clips.length, 1);
+    assert.ok((await ask('recentEdits')).some((e) => e.name === old));
+    await fs.rm(path.join(lib, old));
+    await ask('set', ['projectFolder', null]);
+    step('projects go to their own folder, older ones still open');
     await ask('newProject', ['C.mp4', 'D.mp4']);
     await ask('rename', { name: 'E.mp4', base: 'Trip 2' });
     await until('listed', () => page.locator('[data-name="Trip 2.mp4"]').count());
@@ -1691,7 +1758,7 @@ $f.Add_Shown({ [Console]::Out.WriteLine('ready') })
     await snap('library-rename');
     await page.keyboard.press('Enter');
     await until('renamed', async () => (await files(/mp4$/)).sort().join() === 'A.mp4,Trip 1.mp4,Trip 2.mp4,Trip 3.mp4,Trip 4.mp4');
-    const [project] = await files(/cubakosc$/);
+    const [project] = await files(/cubakosc$/, path.join(lib, 'Projects'));
     assert.deepEqual((await ask('loadEdit', project)).clips.map((c) => c.name), ['Trip 3.mp4', 'Trip 4.mp4']);
     assert.deepEqual(await ask('renameAll', { names: ['A.mp4'], base: 'a/b' }).then((r) => r.done), 0);
     step('renamed several, oldest first; projects follow');
