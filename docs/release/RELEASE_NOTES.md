@@ -1,8 +1,11 @@
-Snips now work on every monitor.
+Steadier sound in recordings, and a timeline that cuts each track by itself.
 
-- The snip opens on the monitor your mouse is on, and follows it if you move to another.
-- Drag any area, or take **One screen** or **Both screens** in one picture. The ratio buttons are gone.
-- The instant screenshot takes the monitor your mouse is on.
+- **Sound:** recording is rebuilt so that sound waits instead of breaking up when the PC is busy. Desktop sound is now in stereo, just as it plays. Gaps in older recordings cannot be repaired.
+- **Voice only**, in the Clean tab, keeps speech and turns down keyboard, clicks and other noise.
+- **Delete takes out only what you selected.** Delete a picture and its desktop and microphone sound stay where they are. **Ripple delete** closes the gap.
+- Trim one track, or the whole clip with **Ripple** on.
+- Select several pieces with Ctrl and click or by dragging a frame. **Arrange** brings layers forward or sends them to the back.
+- In the Library, drag a frame around files to select them.
 
 cubakoSC snips, records, replays and edits your screen in one free app, for **64-bit Windows 10 and 11 only**. To update, quit cubakoSC and run the new setup. Your captures and settings stay.
 

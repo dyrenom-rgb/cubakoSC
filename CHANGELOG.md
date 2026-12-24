@@ -2,9 +2,9 @@
 
 Versions follow [Semantic Versioning](https://semver.org). While the first number is 0, anything may still change.
 
-## Unreleased
+## 0.2.0
 
-- Recordings no longer stutter when the PC is busy. Sound waits in a queue instead of being replaced by silence. Holes in older recordings cannot be repaired.
+- Sound in recordings holds together when the PC is busy. It waits in a queue instead of being replaced by silence. Holes in older recordings cannot be repaired.
 - Desktop sound is recorded in stereo, exactly as it plays. It used to go through noise removal and automatic volume meant for calls.
 - The Clean tab has Voice only, which keeps speech and turns down keyboard, clicks and other noise.
 - Delete in the timeline takes out only the selected piece. Delete a picture and its desktop and microphone sound stay in place. Ripple delete takes out the whole stretch and closes the gap.

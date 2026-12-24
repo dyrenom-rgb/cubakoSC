@@ -1,6 +1,6 @@
 # Status
 
-Version 0.1.1, a small update to the first public release.
+Version 0.2.0, the second update since the first public release.
 
 | Area | State |
 |---|---|

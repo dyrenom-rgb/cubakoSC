@@ -1,6 +1,6 @@
 # Privacy
 
-Applies to cubakoSC 0.1.1. Written by the developer from how the program works; it has not been reviewed by a lawyer.
+Applies to cubakoSC 0.2.0. Written by the developer from how the program works; it has not been reviewed by a lawyer.
 
 **cubakoSC collects nothing and sends nothing.** It has no account, telemetry, crash reports, ads or automatic updates.
 Requests to the internet are blocked inside the app (`src/main/main.js`), and a test checks that they stay blocked.
