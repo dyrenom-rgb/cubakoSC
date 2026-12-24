@@ -7,6 +7,9 @@ Steadier sound in recordings, a timeline that cuts each track by itself, and qui
 - Select several pieces with Ctrl and click or by dragging a frame. **Arrange** brings layers forward or sends them to the back.
 - In the Library, drag a frame around files to select them.
 - **Pictures:** one button copies the edited picture, or drags it straight into a chat, a folder or a web page. The Library shows pictures the way you edited them; the originals are not changed.
+- **Shapes:** rectangles, ovals, lines, stars, speech bubbles and more, on pictures and on videos. Pictures also get a brush and an eraser.
+- **Text** can have an outline, a shadow and a background, each in its own colour.
+- **The tools panel moves:** drag its bar to any side, or let it float over the picture.
 - **Right-click menus** in the Library, on the timeline, on the video and in the picture editor.
 - **Projects** have a folder of their own, under File, Show projects folder. Older projects still open.
 - The pointer in a snip is large and easy to see.

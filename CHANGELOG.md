@@ -2,14 +2,6 @@
 
 Versions follow [Semantic Versioning](https://semver.org). While the first number is 0, anything may still change.
 
-## Not released yet
-
-- Shapes take the place of Box: rectangles, ovals, circles, lines, triangles, stars, a speech bubble and more, as an outline or filled, in the picture editor and in the Annotate tab for videos. Lines start thinner.
-- The picture editor has Annotate, with a brush and an eraser, as the video editor does.
-- Text in both editors can have an outline, a shadow and a background, each with its own colour and amount. Words and font can be changed afterwards in pictures too.
-- Choosing a colour is simpler: six colours in a row and one tile for any other.
-- The tools panel can sit on the left, right, top or bottom, or float over the picture. Drag its bar.
-
 ## 0.2.0
 
 - Sound in recordings holds together when the PC is busy. It waits in a queue instead of being replaced by silence. Holes in older recordings cannot be repaired.
@@ -25,6 +17,11 @@ Versions follow [Semantic Versioning](https://semver.org). While the first numbe
 - Projects are kept in a folder of their own, Projects, which you can open from the File menu and move under Settings, Storage. Projects you already have stay where they are and still open.
 - Right-click menus in the library, on the timeline, on the video and in the picture editor.
 - The pointer in a snip is large and white with a black edge, and the screen behind it is darker.
+- Shapes take the place of Box: rectangles, ovals, circles, lines, triangles, stars, a speech bubble and more, as an outline or filled, in the picture editor and in the Annotate tab for videos. Lines start thinner.
+- The picture editor has Annotate, with a brush and an eraser, as the video editor does.
+- Text in both editors can have an outline, a shadow and a background, each with its own colour and amount. Words and font can be changed afterwards in pictures too.
+- Choosing a colour is simpler: six colours in a row and one tile for any other.
+- The tools panel can sit on the left, right, top or bottom, or float over the picture. Drag its bar.
 
 ## 0.1.1
 
