@@ -40,7 +40,7 @@ cubakoSC does not have yet. Only continue if you downloaded the file from this p
 **Run anyway**. Each release has a list of SHA-256 codes, `SHA256SUMS.txt`, so you can check that yours is the original:
 
 ```powershell
-Get-FileHash .\cubakoSC-v0.2.0-windows-x64-setup.exe
+Get-FileHash .\cubakoSC-v0.2.1-windows-x64-setup.exe
 ```
 
 ## See it work
