@@ -15,10 +15,10 @@ const list = [
     ['addClips', 'Add clips', 'Ctrl+I'], ['addVideo', 'Add a video layer', 'Shift+V'], ['addAudio', 'Add an audio layer', 'Shift+A'], ['addText', 'Add text', 'T'],
     ['mute', 'Mute what is selected', 'Shift+M'], ['mutePc', 'Desktop sound on or off', ''], ['muteMic', 'Microphone on or off', '']]],
   ['Panels', V, [['tabFrame', 'Frame', '1'], ['tabText', 'Text', '2'], ['tabPaint', 'Annotate', '3'], ['tabSound', 'Sound', '4'], ['tabClean', 'Clean', '5']]],
-  ['Annotate', V, [['brush', 'Brush', 'B'], ['eraser', 'Eraser', 'E'], ['thinner', 'Thinner brush', '['], ['thicker', 'Thicker brush', ']']]],
+  ['Annotate', V, [['brush', 'Brush', 'B'], ['shape', 'Shapes', 'U'], ['eraser', 'Eraser', 'E'], ['thinner', 'Thinner brush', '['], ['thicker', 'Thicker brush', ']']]],
   ['Guides', V, [['grid', 'Grid', 'G'], ['safe', 'Safe zones', 'Shift+G'], ['centre', 'Centre lines', 'Shift+C'], ['snap', 'Snapping', 'N']]],
   ['Saving and exporting', V, [['save', 'Save now', 'Ctrl+S'], ['saveProject', 'Save a copy as a project', 'Ctrl+Shift+S'], ['export', 'Export', 'Ctrl+E'], ['exportFrame', 'Export the frame', 'Ctrl+Shift+E']]],
-  ['Pictures', P, [['toolCrop', 'Crop', 'C'], ['toolMove', 'Select', 'V'], ['toolArrow', 'Arrow', 'A'], ['toolBox', 'Box', 'R'], ['toolText', 'Text', 'T'], ['toolBlur', 'Blur', 'B'],
+  ['Pictures', P, [['toolCrop', 'Crop', 'C'], ['toolMove', 'Select', 'V'], ['toolArrow', 'Arrow', 'A'], ['toolBox', 'Shapes', 'R'], ['toolPaint', 'Brush', 'D'], ['toolErase', 'Eraser', 'E'], ['toolText', 'Text', 'T'], ['toolBlur', 'Blur', 'B'],
     ['lineThinner', 'Thinner', '['], ['lineThicker', 'Thicker', ']'], ['smaller', 'Smaller', '-'], ['larger', 'Larger', '='], ['turnLeft', 'Rotate left', ','], ['turnRight', 'Rotate right', '.'], ['copy', 'Copy the picture', 'Ctrl+C'], ['savePng', 'Save as PNG', 'Ctrl+S'], ['saveJpg', 'Save as JPG', 'Ctrl+Shift+S']]],
 ];
 export const GROUPS = list.map(([title, where, items]) => ({ title, where, items: items.map(([id, label, key]) => ({ id, label, key, where })) }));

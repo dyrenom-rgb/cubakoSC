@@ -93,7 +93,7 @@ copy, and your original stays where it is. Drag a frame around several files to 
 ![The video editor, with text, a drawing and a second video on the timeline](docs/images/video-editor.png)
 
 **Pictures**
-- Add arrows, boxes, text and blur, and crop. Everything can be moved, scaled, turned and recoloured afterwards.
+- Add arrows, shapes, brush strokes, text and blur, and crop. Text can have an outline, a shadow and a background. Everything can be moved, scaled, turned and recoloured afterwards.
 - Drag the finished picture straight into a chat, a folder or a web page, or click to copy it.
 - The library shows your pictures the way you edited them. The originals stay as they were.
 

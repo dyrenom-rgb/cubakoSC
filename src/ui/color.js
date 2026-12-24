@@ -5,20 +5,24 @@ const OWN = 12; // how many swatches of their own people can keep
 const swatch = (c, label, onclick) => { const b = h('button.swatch', { title: label, 'aria-label': label, onclick }); b.style.background = c; return b; };
 
 /**
- * The colour in use as one large swatch, beside the usual colours. Clicking it opens the wheel, a hex field and the user's own swatches.
+ * The usual colours in one row, and a last tile for any other colour: it opens the wheel, a hex field and the user's own swatches.
+ * `small` leaves only that tile, showing the colour in use, for places where a row would be too much.
  * `set(color, done)` is called with done = false while a colour is still being chosen.
  */
-export function colorPick(get, set, { settings, set: keep }) {
+export function colorPick(get, set, { settings, set: keep }, { label = 'Colour', small = false } = {}) {
   const now = h('button.now', { 'aria-haspopup': 'dialog', onclick: () => openPanel() });
-  const quick = h('div.swatches', { role: 'group', 'aria-label': 'Colour' }, COLORS.map(([c, label]) => swatch(c, label, () => { set(c, true); el.sync(); })));
-  const el = h('div.color', {}, now, quick);
+  const quick = small ? null : h('div.swatches', { role: 'group', 'aria-label': 'Colour' }, COLORS.map(([c, label]) => swatch(c, label, () => { set(c, true); el.sync(); })));
+  const el = h(small ? 'div.color.small' : 'div.color', {}, quick, now);
   el.sync = () => {
     const c = get();
     if (!c) return;
-    now.style.background = c;
-    now.title = `Colour ${c}. Click to change it.`;
+    const other = small || !COLORS.some(([k]) => k === c); // the last tile shows a colour of its own, or a plus
+    now.style.background = other ? c : '';
+    now.classList.toggle('plus', !other);
+    now.setAttribute('aria-pressed', String(!small && other));
+    now.title = other ? `${label} ${c.toUpperCase()}. Click to change it.` : 'Any other colour';
     now.setAttribute('aria-label', now.title);
-    [...quick.children].forEach((b, i) => b.setAttribute('aria-pressed', String(COLORS[i][0] === c)));
+    [...(quick?.children ?? [])].forEach((b, i) => b.setAttribute('aria-pressed', String(COLORS[i][0] === c)));
   };
 
   function openPanel() {
@@ -26,21 +30,20 @@ export function colorPick(get, set, { settings, set: keep }) {
     const dot = h('i'), shade = h('div.shade'), wheel = h('div.wheel', { tabIndex: 0, role: 'application', 'aria-label': 'Colour wheel. Left and Right change the hue, Up and Down how strong it is.' }, shade, dot);
     const light = h('input', { type: 'range', min: 0, max: 100, step: 1, 'aria-label': 'Brightness', oninput: () => { hsv.v = light.value / 100; use(false); }, onchange: () => use(true) });
     const hex = h('input.hex', { type: 'text', maxLength: 7, spellcheck: false, 'aria-label': 'Hex colour' });
-    const own = h('div.swatches.own'), add = h('button', {}, 'Add swatch'), chip = h('div.chip');
-    const panel = h('div.color-panel', { popover: 'auto', role: 'dialog', 'aria-label': 'Colour' }, wheel, h('label.row', {}, h('span', {}, 'Brightness'), light), h('div.row', {}, chip, hex, add), own);
+    const own = h('div.swatches.own', { role: 'group', 'aria-label': 'Swatches' }), add = h('button', {});
+    const panel = h('div.color-panel', { popover: 'auto', role: 'dialog', 'aria-label': label }, own, wheel, light, h('div.row', {}, hex, add));
     const show = () => {
       const c = get(), r = (hsv.h * Math.PI) / 180;
       dot.style.left = `${50 + Math.sin(r) * hsv.s * 50}%`;
       dot.style.top = `${50 - Math.cos(r) * hsv.s * 50}%`;
       shade.style.opacity = 1 - hsv.v;
       light.value = Math.round(hsv.v * 100);
-      chip.style.background = c;
       if (document.activeElement !== hex) hex.value = c.toUpperCase();
       const mine = settings().swatches, has = mine.includes(c);
-      add.textContent = has ? 'Remove swatch' : 'Add swatch';
-      add.disabled = !has && mine.length >= OWN;
-      own.replaceChildren(...mine.map((m) => { const b = swatch(m, m.toUpperCase(), () => pick(m)); b.setAttribute('aria-pressed', String(m === c)); return b; }));
-      own.hidden = !mine.length;
+      add.textContent = has ? 'Remove' : 'Keep';
+      add.title = has ? 'Take this colour out of the swatches' : 'Keep this colour as a swatch';
+      add.disabled = !has && (mine.length >= OWN || COLORS.some(([k]) => k === c));
+      own.replaceChildren(...[...COLORS.map(([k]) => k), ...mine].map((m) => { const b = swatch(m, m.toUpperCase(), () => pick(m)); b.setAttribute('aria-pressed', String(m === c)); return b; }));
       el.sync();
     };
     /** Uses what the wheel and the slider say. */
@@ -83,7 +86,8 @@ export function colorPick(get, set, { settings, set: keep }) {
     show();
     panel.showPopover();
     const b = now.getBoundingClientRect();
-    panel.style.left = `${Math.max(8, Math.min(innerWidth - panel.offsetWidth - 8, b.left - panel.offsetWidth - 12))}px`;
+    const left = b.left - panel.offsetWidth - 12; // beside the tile, on whichever side has room
+    panel.style.left = `${Math.max(8, Math.min(innerWidth - panel.offsetWidth - 8, left < 8 ? b.right + 12 : left))}px`;
     panel.style.top = `${Math.max(8, Math.min(innerHeight - panel.offsetHeight - 8, b.top - 20))}px`;
     wheel.focus();
   }

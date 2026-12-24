@@ -1,20 +1,23 @@
 import { ask, attempt, choices, clock, fitStage, h, icon, iconButton, dialog, mediaUrl, notify, on, openMenu, selectFrame, toggle, wordButton } from './dom.js';
 import { pickMedia } from './clip-picker.js';
-import { drawClip, drawLayer, drawMovingText, drawPaint, drawStills, drawText, textRect } from './compose.js';
+import { drawClip, drawLayer, drawMovingText, drawPaint, drawStills, drawText, shapeTouches, textRect } from './compose.js';
 import { colorPick } from './color.js';
 import { CropBox } from './crop-box.js';
 import { meter } from './meter.js';
 import { exported, saveTo } from './save-to.js';
 import { arrange, cutsOf, has as holds, lift, ripple, runOf, runs, tidy, trimPart, trimRipple } from '../shared/timeline.js';
 import { actionFor, comboOf, keyOf } from '../shared/shortcuts.js';
-import { resizable, rowEdge, rowHeight, rowsResized } from './panels.js';
+import { fontPick, lookPanel } from './text-panel.js';
+import { shapePick } from './shape-pick.js';
+import { even } from '../shared/shape.js';
+import { lookOf, PLAIN } from '../shared/text-look.js';
+import { dockable, resizable, rowEdge, rowHeight, rowsResized } from './panels.js';
 import { Player } from './player.js';
 import { CLEAN, isCleaned, isSilent, carryOver, frameOnSource, gridLines, safeZone, snapTo, spanOf, clipGain, clipLength, cropForRatio, FULL, layerRect, locate, MIN_CLIP, newClip, newEdit, outputLayout, RATIOS, SOUND, splitAt, stack, startOf, totalLength, upgradeEdit } from '../shared/geometry.js';
 
 let onProgress = () => {};
 on('export-progress', (p) => onProgress(p));
 
-const FONTS = ['Arial', 'Arial Black', 'Bahnschrift', 'Calibri', 'Cambria', 'Comic Sans MS', 'Consolas', 'Courier New', 'Franklin Gothic Medium', 'Georgia', 'Impact', 'Ink Free', 'Segoe Print', 'Segoe Script', 'Segoe UI', 'Tahoma', 'Times New Roman', 'Trebuchet MS', 'Verdana'];
 const plain = (name) => name.replace(/\.[^.]+$/, '');
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /** How far point p is from the line between a and b. */
@@ -288,7 +291,9 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     }, () => { held = {}; if (moved) commit({ quiet: true }); });
   };
 
-  const brush = { tool: 'brush', color: '#ff5a3c', size: 0.012 };
+  // Shapes start with a thinner line than the brush, and each keeps its own.
+  const thick = { brush: 0.012, shape: 0.006 };
+  const brush = { tool: 'brush', color: '#ff5a3c', shape: 'rect', fill: false, get size() { return thick[this.tool === 'shape' ? 'shape' : 'brush']; }, set size(v) { thick[this.tool === 'shape' ? 'shape' : 'brush'] = v; } };
   /** How wide the tool in use paints or erases, as a fraction of the frame's height. */
   const reach = () => (brush.tool === 'eraser' ? Math.max(brush.size, 0.024) : brush.size);
   // A ring shows the size on the picture: under the pointer, or in the middle while the size changes from elsewhere.
@@ -330,7 +335,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     if (brush.tool === 'eraser') {
       const erase = (x, y) => {
         const o = layout(), ratio = o.width / o.height;
-        const near = (s) => s.points.some((p, i) => { const q = s.points[i + 1] ?? p; return apart([x * ratio, y], [p[0] * ratio, p[1]], [q[0] * ratio, q[1]]) < s.size / 2 + reach() / 2; });
+        const near = (s) => (s.tool === 'shape' ? shapeTouches(s, x, y, reach() * 500, ratio * 1000, 1000) : s.points.some((p, i) => { const q = s.points[i + 1] ?? p; return apart([x * ratio, y], [p[0] * ratio, p[1]], [q[0] * ratio, q[1]]) < s.size / 2 + reach() / 2; }));
         if (edit.paint) edit.paint.strokes = edit.paint.strokes.filter((s) => !near(s));
       };
       const before = edit.paint?.strokes.length;
@@ -343,8 +348,25 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     }
     edit.paint ??= { at: 0, len: total(), strokes: [] };
     if (!visible(edit.paint)) notify('Annotations do not show at this moment. Drag their bar in the timeline to cover it.');
-    const line = { ...brush, size: reach(), points: [[px, py]] };
+    const line = { tool: 'brush', color: brush.color, size: reach(), points: [[px, py]] };
     edit.paint.strokes.push(line);
+    if (brush.tool === 'shape') {
+      const o = layout(), ratio = o.width / o.height, isLine = brush.shape === 'line';
+      Object.assign(line, { tool: 'shape', shape: brush.shape, fill: brush.fill && !isLine, points: [[px, py], [px, py]] });
+      return drag(glass, e, (m) => {
+        const [x, y] = point(m), [ex, ey] = m.shiftKey ? even(px * ratio, py, x * ratio, y, isLine) : [x * ratio, y];
+        line.points[1] = [ex / ratio, ey];
+      }, () => {
+        const [a, b] = line.points;
+        if (Math.hypot((a[0] - b[0]) * ratio, a[1] - b[1]) < 0.01) { // a click, not a shape
+          edit.paint.strokes.pop();
+          if (!edit.paint.strokes.length) edit.paint = null;
+          return notify('Drag on the picture to draw a shape.');
+        }
+        picked = { kind: 'paint' };
+        commit();
+      });
+    }
     drag(glass, e, (m) => {
       for (const c of m.getCoalescedEvents?.() ?? [m]) {
         const p = point(c), last = line.points.at(-1);
@@ -970,7 +992,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
   }
   function addText() {
     const at = startHere();
-    edit.texts.push({ id: ++ids, text: 'Text', at, len: Math.min(3, total() - at), x: 0.5, y: 0.8, size: 0.1, font: 'Arial', bold: true, color: '#ffffff', style: 'shadow', motion: 'fade' });
+    edit.texts.push({ id: ++ids, text: 'Text', at, len: Math.min(3, total() - at), x: 0.5, y: 0.8, size: 0.1, font: 'Arial', bold: true, color: '#ffffff', look: { ...PLAIN, shadow: 0.5 }, motion: 'fade' });
     setTab('text');
     picked = { kind: 'text', id: ids };
     commit();
@@ -1115,25 +1137,18 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
   const text = () => find('text');
   const setText = (key, options = {}) => (v) => { text()[key] = v; commit({ quiet: true, ...options }); };
   const words = h('textarea', { rows: 2, 'aria-label': 'Words', oninput: () => { text().text = words.value; }, onchange: () => commit() });
-  const fontPick = h('select', { 'aria-label': 'Font', onchange: () => setText('font')(fontPick.value) });
-  const listFonts = (names) => {
-    fontPick.replaceChildren(...names.map((f) => { const o = h('option', { value: f }, f); o.style.fontFamily = `"${f}"`; return o; }));
-    if (text()) fontPick.value = text().font;
-  };
-  listFonts(FONTS);
-  // Every font on this PC, once Windows hands over the list.
-  window.queryLocalFonts?.().then((all) => { const names = [...new Set(all.map((f) => f.family))].sort((a, b) => a.localeCompare(b)); if (names.length > 5) listFonts(names); }, () => {});
-  const textStyle = choices('Style', [['plain', 'Plain'], ['outline', 'Outline'], ['shadow', 'Shadow'], ['box', 'Box']], () => text()?.style, setText('style'));
-  textStyle.classList.add('two');
+  const fonts = fontPick(() => text()?.font, setText('font'));
+  const textLook = lookPanel(() => text() && { color: text().color, look: lookOf(text()) }, (look, done) => { text().look = look; if (done) commit({ quiet: true }); }, { settings, set });
   const textBold = toggle('Bold', false, setText('bold'));
   const textSize = slider('Text size', { min: 0.02, max: 0.5, step: 0.01, get: () => text()?.size ?? 0.1, set: (v) => { text().size = v; } });
   const textColor = colorPick(() => text()?.color, (c, done) => { if (!text()) return; text().color = c; if (done) commit({ quiet: true }); }, { settings, set });
   const textMotion = choices('Motion', [['none', 'Still'], ['fade', 'Fade'], ['rise', 'Rise']], () => text()?.motion, setText('motion'));
-  const textBox = h('div.group', {}, words, fontPick, textSize, textColor, textStyle, textMotion, textBold);
+  const textBox = h('div.group', {}, words, fonts, textSize, textColor, textLook, textBold, textMotion);
   const textHint = hint('Titles, captions and labels. Drag them on the picture to place them.');
 
   // Annotate
-  const paintTool = choices('Annotate tool', [['brush', 'Brush'], ['eraser', 'Eraser']], () => brush.tool, (v) => { brush.tool = v; glass.dataset.tool = v; showRing(); });
+  const paintTool = choices('Annotate tool', [['brush', 'Brush'], ['shape', 'Shapes'], ['eraser', 'Eraser']], () => brush.tool, (v) => useTool(v));
+  const paintShape = shapePick(() => brush, (v) => { Object.assign(brush, v); });
   const paintColor = colorPick(() => brush.color, (v) => { brush.color = v; showRing(); }, { settings, set });
   const paintSize = slider('Thickness', { min: 0.004, max: 0.08, step: 0.002, plainStep: true, get: () => brush.size, set: (v) => { brush.size = v; showRing(true); }, show: (v) => String(Math.round(v * 250)) });
   const paintClear = h('button', { onclick: () => { edit.paint = null; commit(); } }, 'Clear all annotations');
@@ -1168,19 +1183,19 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     textHint.hidden = !!x;
     if (x) {
       if (words.value !== x.text) words.value = x.text;
-      if (![...fontPick.options].some((o) => o.value === x.font)) fontPick.append(h('option', { value: x.font }, x.font));
-      fontPick.value = x.font;
       textBold.firstChild.checked = x.bold;
-      [textStyle, textSize, textColor, textMotion].forEach((s) => s.sync());
+      [fonts, textLook, textSize, textColor, textMotion].forEach((s) => s.sync());
     }
     paintSize.sync();
+    paintShape.hidden = brush.tool !== 'shape';
+    paintColor.hidden = brush.tool === 'eraser';
     paintClear.disabled = !edit.paint;
   }
 
   const panels = {
     frame: h('div.options', {}, layerSize, ratioPick, fitPick, previewBox),
     text: h('div.options', {}, textHint, textBox, tip('addText', 'Add text', h('button', { onclick: addText }, 'Add text'))),
-    paint: h('div.options', {}, paintTool, paintColor, paintSize, paintClear, hint('Draw on the picture. Annotations are one layer above everything else. Its bar in the timeline sets when it shows.'), hint('The ring shows the brush size. Change it on the picture: hold Shift and turn the wheel, or drag sideways with the right mouse button.')),
+    paint: h('div.options', {}, paintTool, paintShape, paintColor, paintSize, paintClear, hint('Draw on the picture. Hold Shift for circles, squares and straight lines. Annotations are one layer above everything else. Its bar in the timeline sets when it shows.'), hint('The ring shows the brush size. Change it on the picture: hold Shift and turn the wheel, or drag sideways with the right mouse button.')),
     sound: h('div.options', {}, trackSliders.pc, trackSliders.mic, silent, pieceTitle, pieceBox, pieceHint),
     clean: h('div.options', {}, cleanTitle, cleanBox, cleanHint),
   };
@@ -1205,12 +1220,11 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
   }
   const aside = h('aside', {}, h('div.tabs', {}, tabs), Object.values(panels),
     h('div.export', {}, h('div.row', {}, h('h3', {}, 'Export'), dims), formatPick, sizePick, h('label.row', {}, h('span', {}, 'Save to'), saveToPick), exportButtons, progress));
-  aside.append(resizable(aside, 'side'));
   const timelineEdge = resizable(tracks, 'timeline', rowHeights);
   host.append(
     h('div.editor-bar', {}, iconButton('back', 'Back to library', back), h('h1', {}, plain(name)), h('span.grow'),
       status, tip('saveProject', 'Save a copy as a project', wordButton('Save as project', '', saveProject)), guidesButton, undoButton, redoButton),
-    h('div.editor-body', {}, area, aside),
+    dockable('video', area, aside),
     h('div.timeline', {}, timelineEdge, h('div.transport', {}, playButton, timeText,
       tip('split', 'Split at the playhead', h('button', { onclick: split }, 'Split')), removeButton, rippleButton, muteButton, arrangeButton, rippleSwitch,
       h('span.gap'), tip('setIn', 'Start the export here', h('button', { onclick: () => setEnd('in') }, 'In')), tip('setOut', 'End the export here', h('button', { onclick: () => setEnd('out') }, 'Out')), clearButton,
@@ -1219,7 +1233,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
 
   const step = (by) => { if (playing) setPlaying(false); seek(t + by); };
   const nudge = (by) => { if (tab === 'paint') setBrush(brush.size + by); };
-  const useTool = (v) => { setTab('paint'); brush.tool = v; glass.dataset.tool = v; paintTool.sync(); showRing(); };
+  const useTool = (v) => { brush.tool = v; glass.dataset.tool = v; setTab('paint'); paintTool.sync(); syncPanels(); showRing(); };
   const mute = (k) => { edit.sound[k] = !edit.sound[k]; commit({ quiet: true }); };
   const DO = {
     undo: () => travel(undo, redo), redo: () => travel(redo, undo), remove, rippleRemove, selectAll: pickEverything, ripple: () => setRipple(!rippling),
@@ -1230,7 +1244,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     markerBack: () => jump(edit.markers.map((m) => m.at), -1), markerOn: () => jump(edit.markers.map((m) => m.at), 1),
     addClips: () => attempt(addClips()), addVideo: () => attempt(addLayer()), addAudio: () => attempt(addAudio()), addText, mute: muteSelected, mutePc: () => mute('pc'), muteMic: () => mute('mic'),
     tabFrame: () => setTab('frame'), tabText: () => setTab('text'), tabPaint: () => setTab('paint'), tabSound: () => setTab('sound'), tabClean: () => setTab('clean'),
-    brush: () => useTool('brush'), eraser: () => useTool('eraser'), thinner: () => nudge(-0.004), thicker: () => nudge(0.004),
+    brush: () => useTool('brush'), shape: () => useTool('shape'), eraser: () => useTool('eraser'), thinner: () => nudge(-0.004), thicker: () => nudge(0.004),
     grid: () => showGuide('grid'), safe: () => showGuide('safe'), centre: () => showGuide('centre'), snap: () => showGuide('snap'),
     save: async () => { if (await saveNow()) notify('Saved'); }, saveProject, export: runExport, exportFrame: () => frameButton.click(),
   };

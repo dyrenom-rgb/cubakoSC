@@ -2,12 +2,15 @@ import { ask, attempt, choices, dragPicture, fitStage, h, icon, iconButton, medi
 import { exported, saveTo } from './save-to.js';
 import { actionFor, comboOf, keyOf } from '../shared/shortcuts.js';
 import { colorPick } from './color.js';
-import { dragSide, place, reachOf, SCALE, SIZE, toLocal, turn } from '../shared/shape.js';
+import { shapePick } from './shape-pick.js';
+import { curve, dragSide, even, place, reachOf, SCALE, SIZE, toLocal, trace, turn } from '../shared/shape.js';
 import { CropBox } from './crop-box.js';
-import { resizable } from './panels.js';
+import { fontPick, lookPanel } from './text-panel.js';
+import { against, drawWords, lookOf, PLAIN } from '../shared/text-look.js';
+import { dockable } from './panels.js';
 import { contain, cropForRatio, FULL, outputLayout, RATIOS } from '../shared/geometry.js';
 
-const TOOLS = [['crop', 'Crop'], ['move', 'Select'], ['arrow', 'Arrow'], ['box', 'Box'], ['text', 'Text'], ['blur', 'Blur']];
+const TOOLS = [['crop', 'Crop'], ['move', 'Select'], ['arrow', 'Arrow'], ['box', 'Shapes'], ['paint', 'Annotate'], ['text', 'Text'], ['blur', 'Blur']];
 
 export async function openImageEditor(host, name, { back, settings, set }) {
   const img = new Image();
@@ -17,8 +20,10 @@ export async function openImageEditor(host, name, { back, settings, set }) {
   const unit = Math.max(2, Math.round(Math.max(W, H) / 320)); // line width that suits the picture
   let doc = { items: [], crop: { ...FULL }, ratio: 'free', fit: false };
   let undo = [], redo = [], tool = 'crop', color = '#ff5a3c', selected = -1;
-  const sizes = { text: 2, shape: 2 }; // letters need another thickness than lines do
-  const sizeKey = () => ((item()?.type ?? tool) === 'text' ? 'text' : 'shape');
+  // Each kind starts where it suits the picture: thin outlines, a somewhat wider brush, and a blur strong enough to hide what is under it.
+  const sizes = { text: 2, blur: 2, paint: 1.5, shape: 1 };
+  const sizeKey = (k = item()?.type ?? tool) => ({ stroke: 'paint' }[k] ?? (k in sizes ? k : 'shape'));
+  const next = { shape: 'rect', fill: false }, brush = { tool: 'brush' };
   // Shapes, text and crop are kept beside the picture, which itself never changes.
   const before = await ask('loadEdit', name), kept = before?.picture;
   if (kept) doc = { ...doc, ...kept };
@@ -58,11 +63,12 @@ export async function openImageEditor(host, name, { back, settings, set }) {
   }
 
   // Text is drawn at one size and then scaled; its thickness is its weight, plus a line around the letters.
-  const font = (i) => `${(i.size ?? 2) < 2 ? 400 : 600} ${unit * 10}px "Segoe UI", sans-serif`;
+  const font = (i) => `${(i.size ?? 2) < 2 ? 400 : 600} ${unit * 10}px "${i.font ?? 'Segoe UI'}", "Segoe UI", sans-serif`;
   const bounds = (i) => {
     if (i.type !== 'text') return { x: Math.min(i.x1, i.x2), y: Math.min(i.y1, i.y2), w: Math.abs(i.x2 - i.x1), h: Math.abs(i.y2 - i.y1) };
     ctx.font = font(i);
-    return { x: i.x1, y: i.y1, w: ctx.measureText(i.text).width, h: unit * 12 };
+    const lines = i.text.split('\n');
+    return { x: i.x1, y: i.y1, w: Math.max(unit * 3, ...lines.map((l) => ctx.measureText(l).width)), h: unit * 12 * lines.length };
   };
   // Text saved by earlier versions had its size as thickness.
   for (const i of doc.items) {
@@ -93,13 +99,18 @@ export async function openImageEditor(host, name, { back, settings, set }) {
       q.drawImage(img, -p.cx, -p.cy);
       c.imageSmoothingEnabled = true;
       c.drawImage(small, -p.w / 2, -p.h / 2, p.w, p.h);
-    } else if (item.type === 'box') { c.lineJoin = 'miter'; c.strokeRect(-p.w / 2, -p.h / 2, p.w, p.h); } else if (item.type === 'text') {
+    } else if (['box', 'line', 'stroke'].includes(item.type)) {
+      const path = pathOf(item, p);
+      if (item.type === 'box' && !['round', 'oval', 'heart', 'bubble'].includes(item.shape)) c.lineJoin = 'miter';
+      if (item.fill && item.type === 'box') c.fill(path);
+      c.stroke(path);
+    } else if (item.type === 'text') {
       c.scale(s, s);
       c.font = font(item);
       c.textBaseline = 'top';
-      const x = -p.w / s / 2, y = -p.h / s / 2;
-      if (item.size > 2) { c.lineWidth = (item.size - 2) * unit * 0.2; c.strokeText(item.text, x, y); }
-      c.fillText(item.text, x, y);
+      const x = -p.w / s / 2, y = -p.h / s / 2, look = lookOf(item), pad = unit * 2.5;
+      if (look.back) { c.globalAlpha = look.back; c.fillStyle = look.backColor ?? against(item.color); c.fillRect(x - pad, y - pad / 2, p.w / s + pad * 2, p.h / s + pad); c.globalAlpha = 1; }
+      drawWords(c, item.text.split('\n'), (i) => [x, y + i * unit * 12], { color: item.color, look, px: unit * 10, weight: Math.max(0, item.size - 2) * unit * 0.2, scale: s });
     } else if (item.type === 'arrow') {
       const [x1, y1, x2, y2] = [item.x1 - p.cx, item.y1 - p.cy, item.x2 - p.cx, item.y2 - p.cy].map((v) => v * s);
       const a = Math.atan2(y2 - y1, x2 - x1), head = Math.min(lw * 5, Math.hypot(x2 - x1, y2 - y1)), tip = (d) => [x2 - head * Math.cos(a + d), y2 - head * Math.sin(a + d)];
@@ -107,6 +118,25 @@ export async function openImageEditor(host, name, { back, settings, set }) {
       c.beginPath(); c.moveTo(x2, y2); c.lineTo(...tip(0.45)); c.lineTo(...tip(-0.45)); c.closePath(); c.fill();
     }
     c.restore();
+  }
+  /** The line a shape, a line or a brush stroke follows, around its own middle. */
+  function pathOf(i, p) {
+    const path = new Path2D(), s = i.scale ?? 1;
+    if (i.type === 'stroke') curve(path, i.points.map(([x, y]) => [(x - 0.5) * p.w, (y - 0.5) * p.h]));
+    else if (i.type === 'box') trace(path, i.shape ?? 'rect', p.w, p.h);
+    else { path.moveTo((i.x1 - p.cx) * s, (i.y1 - p.cy) * s); path.lineTo((i.x2 - p.cx) * s, (i.y2 - p.cy) * s); }
+    return path;
+  }
+  /** Whether a drawing is within `pad` of a point. */
+  function touches(i, x, y, pad) {
+    const p = place(i, bounds(i)), path = pathOf(i, p);
+    ctx.save();
+    ctx.resetTransform();
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.lineWidth = i.size * unit + pad * 2;
+    const [lx, ly] = toLocal(p, x, y), hit = ctx.isPointInStroke(path, lx, ly) || (!!i.fill && ctx.isPointInPath(path, lx, ly));
+    ctx.restore();
+    return hit;
   }
   function render(c) {
     c.drawImage(img, 0, 0);
@@ -118,7 +148,20 @@ export async function openImageEditor(host, name, { back, settings, set }) {
   function draw() {
     render(ctx);
     showHandles();
-    sizeSlider.sync(); scaleSlider.sync(); angleSlider.sync(); colorChoice.sync();
+    const kind = item()?.type ?? tool;
+    shapes.hidden = !['box', 'line'].includes(kind);
+    shapes.sync();
+    textBox.hidden = kind !== 'text';
+    words.hidden = !written();
+    if (written() && document.activeElement !== words) words.value = written().text;
+    fonts.sync();
+    dress.sync();
+    paintPick.hidden = tool !== 'paint';
+    paintPick.sync();
+    colorChoice.hidden = kind === 'blur' || kind === 'crop' || (tool === 'paint' && brush.tool === 'eraser');
+    sizeSlider.hidden = kind === 'crop';
+    sizeSlider.sync(); scaleSlider.sync(); angleSlider.sync(); colorChoice.sync(); areaSize.sync();
+    canvas.style.cursor = tool === 'move' ? 'default' : 'crosshair';
     crop.root.classList.toggle('passive', tool !== 'crop');
     undoButton.disabled = !undo.length; redoButton.disabled = !redo.length;
     info();
@@ -160,7 +203,7 @@ export async function openImageEditor(host, name, { back, settings, set }) {
   /** The topmost shape at a point, or -1. */
   function under(x, y) {
     const pad = unit * 4;
-    return doc.items.findLastIndex((i) => { const p = place(i, bounds(i)), [lx, ly] = toLocal(p, x, y); return Math.abs(lx) <= p.w / 2 + pad && Math.abs(ly) <= p.h / 2 + pad; });
+    return doc.items.findLastIndex((i) => { const p = place(i, bounds(i)), [lx, ly] = toLocal(p, x, y); return i.type === 'stroke' ? touches(i, x, y, pad) : Math.abs(lx) <= p.w / 2 + pad && Math.abs(ly) <= p.h / 2 + pad; });
   }
   area.oncontextmenu = (e) => {
     if (e.target.matches('input')) return;
@@ -179,11 +222,55 @@ export async function openImageEditor(host, name, { back, settings, set }) {
       commit();
     } }, ...(doc.items.length > 1 ? [{ label: 'Bring to front', run: moveTo('front') }, { label: 'Send to back', run: moveTo('back') }] : []), null, act('remove', 'Delete')]);
   };
+  /** Follows the pointer until it is let go. */
+  function follow(e, move, end) {
+    canvas.setPointerCapture(e.pointerId);
+    canvas.onpointermove = move;
+    canvas.onpointerup = canvas.onpointercancel = () => { canvas.onpointermove = canvas.onpointerup = canvas.onpointercancel = null; end(); };
+  }
+  function freehand(e, x, y) {
+    const pts = [[x, y]], i = { type: 'stroke', color, size: sizes.paint, scale: 1, angle: 0 };
+    // Points are kept as parts of the box around them, so a stroke moves, scales and turns like any shape.
+    const settle = () => {
+      const [xs, ys] = [0, 1].map((k) => pts.map((p) => p[k]));
+      Object.assign(i, { x1: Math.min(...xs), y1: Math.min(...ys), x2: Math.max(...xs), y2: Math.max(...ys) });
+      const w = i.x2 - i.x1, hh = i.y2 - i.y1;
+      i.points = pts.map(([px, py]) => [w ? (px - i.x1) / w : 0.5, hh ? (py - i.y1) / hh : 0.5]);
+    };
+    settle();
+    selected = -1;
+    doc.items.push(i);
+    draw();
+    follow(e, (m) => {
+      for (const one of m.getCoalescedEvents?.() ?? [m]) { const p = at(one), last = pts.at(-1); if (Math.hypot(p[0] - last[0], p[1] - last[1]) > unit / 3) pts.push(p); }
+      settle();
+      draw();
+    }, commit);
+  }
+  /** Takes away what the eraser touches: strokes, arrows, lines and shapes. Text and blurs stay, so nothing hidden comes back by accident. */
+  function erase(e, x, y) {
+    const before = doc.items.length, rub = (px, py) => { doc.items = doc.items.filter((i) => ['text', 'blur'].includes(i.type) || !touches(i, px, py, (sizes.paint * unit) / 2 + unit)); };
+    selected = -1;
+    rub(x, y);
+    draw();
+    follow(e, (m) => { for (const one of m.getCoalescedEvents?.() ?? [m]) rub(...at(one)); draw(); }, () => { if (doc.items.length !== before) commit(); });
+  }
+  const ring = h('div.ring', { hidden: true });
+  stage.append(ring);
+  canvas.addEventListener('pointermove', (e) => {
+    ring.hidden = tool !== 'paint';
+    if (ring.hidden) return;
+    const [x, y] = at(e), rubbing = brush.tool === 'eraser', px = Math.max(3, ((sizes.paint + (rubbing ? 2 : 0)) * unit * canvas.clientWidth) / W);
+    Object.assign(ring.style, { left: `${(x / W) * 100}%`, top: `${(y / H) * 100}%`, width: `${px}px`, height: `${px}px`, borderColor: rubbing ? '#fff' : color });
+  });
+  canvas.addEventListener('pointerleave', () => { ring.hidden = true; });
+
   canvas.onpointerdown = (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
     const [x, y] = at(e);
     if (tool === 'text') return typeText(x, y);
+    if (tool === 'paint') return brush.tool === 'eraser' ? erase(e, x, y) : freehand(e, x, y);
     let item, step;
     if (tool === 'move') {
       selected = under(x, y);
@@ -193,31 +280,42 @@ export async function openImageEditor(host, name, { back, settings, set }) {
       const o = { ...item };
       step = (mx, my) => { item.x1 = o.x1 + mx - x; item.y1 = o.y1 + my - y; if (o.x2 !== undefined) { item.x2 = o.x2 + mx - x; item.y2 = o.y2 + my - y; } };
     } else {
-      item = { type: tool, x1: x, y1: y, x2: x, y2: y, color, size: sizes.shape, scale: 1, angle: 0 };
+      const line = tool === 'arrow' || (tool === 'box' && next.shape === 'line');
+      item = { type: tool === 'box' && line ? 'line' : tool, x1: x, y1: y, x2: x, y2: y, color, size: sizes[sizeKey(tool)], scale: 1, angle: 0, ...(tool === 'box' && !line ? next : {}) };
       doc.items.push(item);
       selected = -1;
-      step = (mx, my) => { item.x2 = mx; item.y2 = my; };
+      step = (mx, my, m) => { [item.x2, item.y2] = m.shiftKey ? even(x, y, mx, my, line) : [mx, my]; };
     }
     let moved = false;
     canvas.setPointerCapture(e.pointerId);
-    canvas.onpointermove = (m) => { moved = true; step(...at(m)); draw(); };
+    canvas.onpointermove = (m) => { moved = true; step(...at(m), m); draw(); };
     canvas.onpointerup = canvas.onpointercancel = () => {
       canvas.onpointermove = canvas.onpointerup = canvas.onpointercancel = null;
       const tiny = tool !== 'move' && Math.hypot(item.x2 - item.x1, item.y2 - item.y1) < unit * 2;
       if (tiny) { doc.items.pop(); draw(); } else if (moved) { if (tool !== 'move') selected = doc.items.length - 1; commit(); } // what was just drawn can be adjusted at once
     };
   };
+  /** Changes a text's words or font and keeps its top left corner where it is, also when it is scaled or turned. */
+  function reword(i, change) {
+    const p = place(i, bounds(i));
+    Object.assign(i, change);
+    const q = place(i, bounds(i)), dx = (q.w - p.w) / 2, dy = (q.h - p.h) / 2, c = Math.cos(p.a), s = Math.sin(p.a);
+    i.x1 += p.cx + dx * c - dy * s - q.cx;
+    i.y1 += p.cy + dx * s + dy * c - q.cy;
+  }
+  const type = { font: 'Segoe UI', look: { ...PLAIN } }; // for the next text
+  const written = () => (item()?.type === 'text' ? item() : null);
   function typeText(x, y) {
     const scale = canvas.getBoundingClientRect().width / W;
     let finished = false;
     const input = h('input.typing', { 'aria-label': 'Text to add', placeholder: 'Type, then Enter' });
-    Object.assign(input.style, { left: `${(x / W) * 100}%`, top: `${(y / H) * 100}%`, color, fontSize: `${unit * 10 * scale}px` });
+    Object.assign(input.style, { left: `${(x / W) * 100}%`, top: `${(y / H) * 100}%`, color, fontSize: `${unit * 10 * scale}px`, fontFamily: `"${type.font}"` });
     const done = (keep) => {
       if (finished) return;
       finished = true;
       const text = input.value.trim();
       input.remove();
-      if (keep && text) { doc.items.push({ type: 'text', x1: x, y1: y, text, color, size: sizes.text, scale: 1, angle: 0 }); selected = doc.items.length - 1; commit(); }
+      if (keep && text) { doc.items.push({ type: 'text', x1: x, y1: y, text, color, font: type.font, look: { ...type.look }, size: sizes.text, scale: 1, angle: 0 }); selected = doc.items.length - 1; commit(); }
     };
     input.onblur = () => done(true);
     input.onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') done(true); if (e.key === 'Escape') done(false); };
@@ -289,10 +387,42 @@ export async function openImageEditor(host, name, { back, settings, set }) {
   function pickTool(id) {
     tool = id;
     if (id !== 'move') selected = -1;
-    canvas.style.cursor = id === 'move' ? 'default' : 'crosshair';
+    ring.hidden = true;
     for (const b of toolPick.children) b.setAttribute('aria-pressed', String(b.dataset.tool === id));
     draw();
   }
+  const shapes = shapePick(() => (item() ? { shape: item().type === 'line' ? 'line' : item().shape ?? 'rect', fill: item().fill } : next), (v) => {
+    Object.assign(next, v);
+    const i = item();
+    if (!i) return;
+    Object.assign(i, v); // a selected shape becomes the other one
+    if (v.shape) { i.type = v.shape === 'line' ? 'line' : 'box'; if (v.shape === 'line') delete i.shape; }
+    commit();
+  });
+  const paintPick = choices('Annotate tool', [['brush', 'Brush'], ['eraser', 'Eraser']], () => brush.tool, (v) => { brush.tool = v; draw(); });
+  /** The exact size of the selected shape, in pixels of the picture. */
+  const sides = ['Width', 'Height'].map((label, k) => h('input', { type: 'number', min: 1, max: 20000, 'aria-label': label, onchange: (e) => {
+    const i = item(), v = Math.round(Number(e.target.value)), b = i && bounds(i);
+    if (!i || !(v >= 1)) return areaSize.sync();
+    const half = v / (i.scale ?? 1) / 2;
+    if (k) Object.assign(i, { y1: b.y + b.h / 2 - half, y2: b.y + b.h / 2 + half }); else Object.assign(i, { x1: b.x + b.w / 2 - half, x2: b.x + b.w / 2 + half });
+    commit();
+  } }));
+  const areaSize = h('div.area-size', {}, h('label', {}, 'Width', sides[0]), h('label', {}, 'Height', sides[1]));
+  areaSize.sync = () => {
+    const i = item();
+    areaSize.hidden = !['box', 'blur'].includes(i?.type);
+    if (areaSize.hidden) return;
+    const p = place(i, bounds(i));
+    sides[0].value = Math.round(p.w);
+    sides[1].value = Math.round(p.h);
+  };
+  const words = h('textarea', { rows: 2, 'aria-label': 'Words', oninput: () => { if (written()) { reword(written(), { text: words.value }); draw(); } },
+    onchange: () => { if (written() && !words.value.trim()) return DO.remove(); commit(); } });
+  const fonts = fontPick(() => written()?.font ?? type.font, (font) => { type.font = font; if (written()) { reword(written(), { font }); commit(); } });
+  const dress = lookPanel(() => ({ color: written()?.color ?? color, look: written() ? lookOf(written()) : type.look }), (look, done) => { type.look = look; if (written()) { written().look = look; if (done) commit(); else draw(); } }, { settings, set });
+  const textBox = h('div.group', {}, words, fonts, dress);
+  canvas.addEventListener('dblclick', () => { if (written()) { words.focus(); words.select(); } });
   const ratioPick = choices('Ratio', Object.keys(RATIOS).map((r) => [r, r === 'free' ? 'Free' : r]), () => doc.ratio, (v) => { doc.ratio = v; reshape(); });
   const fitPick = choices('How to reach the ratio', [[false, 'Crop to fill'], [true, 'Fit with bars']], () => doc.fit, (v) => { doc.fit = v; if (v) doc.crop = { ...FULL }; reshape(); });
   const colorChoice = colorPick(() => item()?.color ?? color, (c, done) => { color = c; if (!item()) return; item().color = c; if (done) commit(); else draw(); }, { settings, set });
@@ -303,16 +433,18 @@ export async function openImageEditor(host, name, { back, settings, set }) {
     el.sync = () => { input.value = get(); value.textContent = show(get()); };
     return Object.assign(el, { input, words });
   }
-  const sizeSlider = slider('Thickness', SIZE, 0.5, () => item()?.size ?? sizes[sizeKey()], (v) => { sizes[sizeKey()] = v; if (item()) item().size = v; }, (v) => String(v));
+  const sizeSlider = slider('Thickness', SIZE, 0.5, () => item()?.size ?? sizes[sizeKey()], (v) => { sizes[sizeKey()] = v; if (item()) item().size = v; }, (v) => (sizeKey() === 'text' ? String(v) : `${Math.max(1, Math.round(v * unit))} px`));
   const scaleSlider = slider('Scale', SCALE, 0.05, () => item()?.scale ?? 1, (v) => { item().scale = v; }, (v) => `${Math.round(v * 100)}%`);
   const angleSlider = slider('Rotation', [-180, 180], 1, () => item()?.angle ?? 0, (v) => { item().angle = v; }, (v) => `${v}°`);
   const shapeHint = h('p.quiet', {}, 'Draw something, or click it with Select, to scale and rotate it.');
   for (const [el, plain] of [[sizeSlider, sizeSlider.sync], [scaleSlider, scaleSlider.sync]]) el.sync = () => {
     plain();
     const blur = (item()?.type ?? tool) === 'blur';
-    if (el === sizeSlider) { el.words.textContent = blur ? 'Strength' : 'Thickness'; el.input.setAttribute('aria-label', el.words.textContent); return; }
+    if (el === sizeSlider) { el.words.textContent = blur ? 'Strength' : 'Thickness'; el.input.setAttribute('aria-label', el.words.textContent); if (blur) el.lastChild.textContent = String(el.input.value); return; }
     scaleSlider.hidden = angleSlider.hidden = !item();
     shapeHint.hidden = !!item();
+    shapeHint.textContent = { crop: 'Drag the frame on the picture to crop it.', box: 'Drag on the picture to draw. Hold Shift for a circle, a square or even sides.', arrow: 'Drag from the tail to the point. Hold Shift for straight angles.',
+      paint: brush.tool === 'eraser' ? 'Drag over a stroke, a shape or an arrow to take it away.' : 'Draw freely on the picture.', text: 'Click where the text should go.', blur: 'Drag over what should be hidden.', move: 'Click something you drew to move, scale or rotate it.' }[tool];
   };
   const dims = h('output.dims');
   const undoButton = wordButton('Undo', '', () => travel(undo, redo)), redoButton = wordButton('Redo', '', () => travel(redo, undo));
@@ -326,20 +458,20 @@ export async function openImageEditor(host, name, { back, settings, set }) {
   showKeys();
 
   const aside = h('aside', {}, h('div.options', {},
-      h('h3', {}, 'Tools'), toolPick, colorChoice, sizeSlider, scaleSlider, angleSlider, shapeHint,
+      toolPick, shapes, paintPick, textBox, colorChoice, sizeSlider, areaSize, scaleSlider, angleSlider, shapeHint,
       h('h3', {}, 'Frame'), ratioPick, fitPick),
     h('div.export', {}, h('div.row', {}, h('h3', {}, 'Export'), dims), h('label.row', {}, h('span', {}, 'Save to'), saveToPick),
       h('div.out', {}, outButton, h('div.split', {}, saveButton, typePick))));
-  aside.append(resizable(aside, 'side'));
   host.append(h('div.editor-bar', {}, iconButton('back', 'Back to library', back), h('h1', {}, name.replace(/\.[^.]+$/, '')), h('span.grow'), status, undoButton, redoButton),
-    h('div.editor-body', {}, area, aside));
+    dockable('image', area, aside));
   const thickness = (by) => { const k = sizeKey(); sizes[k] = limit((item()?.size ?? sizes[k]) + by, SIZE); if (item()) { item().size = sizes[k]; commit(); } else draw(); };
   const scaleBy = (k) => { if (item()) { item().scale = limit((item().scale ?? 1) * k, SCALE); commit(); } };
   const turnBy = (d) => { if (item()) { item().angle = turn((item().angle ?? 0) + d); commit(); } };
   const DO = {
     undo: () => travel(undo, redo), redo: () => travel(redo, undo), remove: () => { if (selected >= 0) { doc.items.splice(selected, 1); selected = -1; commit(); } },
     ...Object.fromEntries(TOOLS.map(([id]) => [`tool${id[0].toUpperCase()}${id.slice(1)}`, () => pickTool(id)])),
-    lineThinner: () => thickness(-1), lineThicker: () => thickness(1), smaller: () => scaleBy(1 / 1.1), larger: () => scaleBy(1.1), turnLeft: () => turnBy(-5), turnRight: () => turnBy(5), copy, savePng: () => save('png'), saveJpg: () => save('jpg'),
+    toolPaint: () => { brush.tool = 'brush'; pickTool('paint'); }, toolErase: () => { brush.tool = 'eraser'; pickTool('paint'); },
+    lineThinner: () => thickness(-0.5), lineThicker: () => thickness(0.5), smaller: () => scaleBy(1 / 1.1), larger: () => scaleBy(1.1), turnLeft: () => turnBy(-5), turnRight: () => turnBy(5), copy, savePng: () => save('png'), saveJpg: () => save('jpg'),
   };
   const keys = (e) => {
     if (e.target.matches('input:not([type=range]), select, textarea') || (e.target.matches('[type=range]') && /^(Arrow|Home|End|Page)/.test(e.key)) || document.querySelector('dialog[open]')) return;

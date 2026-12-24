@@ -24,7 +24,7 @@ if (!part) {
     c.stderr.on('data', (d) => { out += d; });
     c.on('close', (code) => { console.log(`--- ${p}: ${code ? 'FAILED' : 'passed'}\n${out.trim()}`); resolve(code); });
   });
-  const results = await Promise.all(['capture', 'signs', 'panels', 'audio', 'mic', 'editor', 'timeline', 'layers', 'image', 'tools', 'sound', 'playback'].map(runPart));
+  const results = await Promise.all(['capture', 'signs', 'panels', 'audio', 'mic', 'editor', 'timeline', 'layers', 'image', 'design', 'tools', 'sound', 'playback'].map(runPart));
   results.push(await runPart('library')); // moves the real mouse, so it runs alone
   process.exit(results.some(Boolean) ? 1 : 0);
 }
@@ -32,7 +32,7 @@ if (!part) {
 const dir = path.join(root, part), lib = path.join(dir, 'library'), data = path.join(dir, 'data'), shots = path.join(root, 'shots');
 await fs.rm(dir, { recursive: true, force: true });
 for (const d of [lib, data, shots]) await fs.mkdir(d, { recursive: true });
-const keys = { timeline: ['A', 'B', 'D'], capture: ['F13', 'F14', 'F15'], mic: ['F16', 'F17', 'F18'], editor: ['F19', 'F20', 'F21'], image: ['F22', 'F23', 'F24'], layers: ['8', '9', '0'], signs: ['1', '2', '3'], panels: ['4', '5', '6'], audio: ['F13', 'F14', 'F15'], tools: ['F16', 'F17', 'F18'], sound: ['F19', 'F20', 'F21'], playback: ['F22', 'F23', 'F24'], library: ['7', '8', '9'] }[part];
+const keys = { design: ['5', '6', '7'], timeline: ['A', 'B', 'D'], capture: ['F13', 'F14', 'F15'], mic: ['F16', 'F17', 'F18'], editor: ['F19', 'F20', 'F21'], image: ['F22', 'F23', 'F24'], layers: ['8', '9', '0'], signs: ['1', '2', '3'], panels: ['4', '5', '6'], audio: ['F13', 'F14', 'F15'], tools: ['F16', 'F17', 'F18'], sound: ['F19', 'F20', 'F21'], playback: ['F22', 'F23', 'F24'], library: ['7', '8', '9'] }[part];
 await fs.writeFile(path.join(data, 'settings.json'), JSON.stringify({ folder: lib, replaySeconds: 15, mic: part === 'mic', keys: { snip: `Ctrl+Alt+${keys[0]}`, screen: `Ctrl+Shift+${keys[0]}`, record: `Ctrl+Alt+${keys[1]}`, replay: `Ctrl+Alt+${keys[2]}` } }));
 
 const step = (m) => console.log(`${(performance.now() / 1000).toFixed(1).padStart(5)}s  ${m}`);
@@ -688,7 +688,7 @@ const parts = {
     await page.keyboard.type('Goal!');
     assert.equal(await page.inputValue('[aria-label="Words"]'), 'Goal!');
     await page.selectOption('[aria-label="Font"]', 'Impact');
-    await page.click('text="Outline"');
+    await page.locator('.look [aria-label=Outline]').fill('0.14');
     await wait(500);
     assert.ok(await page.locator('.options:visible').evaluate((x) => x.scrollWidth <= x.clientWidth), 'the text panel fits its width');
     await snap('text');
@@ -1156,6 +1156,117 @@ const parts = {
     assert.equal((await fs.stat(path.join(lib, 'Shot.png'))).mtimeMs, before.mtimeMs, 'the original is untouched');
     step('the thumbnail follows the edit and the original stays');
   },
+  /** Shapes, brush, eraser, text looks and the movable tools panel, in both editors. */
+  async design() {
+    await Promise.all([run(['-f', 'lavfi', '-i', 'color=c=0x336699:s=1600x900', '-frames:v', '1', '-y', path.join(lib, 'Picture.png')]),
+      run(['-f', 'lavfi', '-i', 'color=c=0x336699:s=1280x720:r=30:d=3', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-y', path.join(lib, 'Clip.mp4')])]);
+    await launch();
+    await page.click('[aria-label="Open Picture"]');
+    await page.waitForSelector('.tool-list');
+    await wait(400);
+    const saved = async (name) => { await wait(150); await until('saved', () => page.evaluate(() => document.querySelector('.saved').textContent === 'Saved')); return ask('loadEdit', name); };
+    const items = async () => (await saved('Picture.png')).picture.items;
+    const spot = async (sel, x, y) => { const b = await page.locator(sel).boundingBox(); return [b.x + b.width * x, b.y + b.height * y]; };
+    const pull = async (sel, a, b, key) => {
+      await page.mouse.move(...await spot(sel, ...a)); await page.mouse.down();
+      if (key) await page.keyboard.down(key);
+      await page.mouse.move(...await spot(sel, ...b), { steps: 8 }); await page.mouse.up();
+      if (key) await page.keyboard.up(key);
+    };
+    const S = '.stage';
+    const names = await page.locator('[data-shape]').evaluateAll((all) => [...new Set(all.map((b) => b.dataset.shape))]);
+    for (const [i, id] of names.entries()) {
+      await page.keyboard.press('r');
+      await page.evaluate(() => document.activeElement.blur());
+      if (await page.locator('.handles').isVisible()) { await page.keyboard.press('v'); await page.mouse.click(...await spot(S, 0.99, 0.99)); await page.keyboard.press('r'); }
+      await page.click(`[data-shape=${id}]:visible`);
+      const x = 0.05 + (i % 6) * 0.155, y = 0.06 + Math.floor(i / 6) * 0.26;
+      await pull(S, [x, y], [x + 0.12, y + 0.2]);
+    }
+    let all = await items();
+    assert.deepEqual(all.map((i) => i.shape ?? i.type), names, 'every shape');
+    assert.equal(all[0].size, 1, 'shapes start thin');
+    await page.locator('[aria-label=Width]').fill('300');
+    await page.keyboard.press('Enter');
+    all = await items();
+    assert.ok(Math.abs(all.at(-1).x2 - all.at(-1).x1 - 300) < 1.5, 'an exact width');
+    await page.click('.shapes >> text="Filled"');
+    assert.equal((await items()).at(-1).fill, true);
+    await page.keyboard.press('d');
+    for (const y of [0.7, 0.85]) await pull(S, [0.06, y], [0.4, y]);
+    assert.deepEqual((await items()).slice(-2).map((i) => i.type), ['stroke', 'stroke']);
+    await page.keyboard.press('e');
+    await pull(S, [0.2, 0.8], [0.2, 0.9]);
+    all = await items();
+    assert.equal(all.filter((i) => i.type === 'stroke').length, 1, 'the eraser takes one stroke');
+    await snap('design-shapes');
+    await page.keyboard.press('t');
+    await page.mouse.click(...await spot(S, 0.5, 0.68));
+    await page.keyboard.type('Shadow and outline');
+    await page.keyboard.press('Enter');
+    await page.locator('.look [aria-label=Outline]').fill('0.2');
+    await page.locator('.look [aria-label=Shadow]').fill('0.8');
+    await page.locator('textarea[aria-label=Words]').fill('Dressed\ntwice');
+    await page.locator('textarea[aria-label=Words]').blur();
+    await page.click('[aria-label^="Background colour"]');
+    await page.click('.color-panel [aria-label="#F2C14E"]');
+    await snap('design-text');
+    await page.keyboard.press('Escape');
+    const t = (await items()).at(-1);
+    assert.deepEqual([t.text, t.look.line, t.look.shadow, t.look.back, t.look.backColor], ['Dressed\ntwice', 0.2, 0.8, 1, '#f2c14e']);
+    step('pictures: shapes, brush, eraser and text looks');
+
+    const dock = async (side) => { await page.click('[aria-label="Move this panel"]'); await page.locator('.menu').last().locator(`text="${side}"`).click(); await wait(250); };
+    const sits = () => page.evaluate(() => { const [a, p, b] = ['.area', 'aside', '.editor-body'].map((q) => document.querySelector(q).getBoundingClientRect()); return { left: p.left < a.left, top: p.top < a.top, w: p.width, h: p.height, in: p.right <= b.right + 1 && p.bottom <= b.bottom + 1, area: [a.width, a.height] }; });
+    for (const [label, name] of [['Move to the left', 'left'], ['Move to the top', 'top'], ['Move to the bottom', 'bottom'], ['Detach', 'float']]) {
+      await dock(label);
+      const at = await sits();
+      assert.ok(at.in && at.area[0] > 300 && at.area[1] > 120, `${name}: ${JSON.stringify(at)}`);
+      await snap(`design-${name}`);
+    }
+    // Dragging its bar: to a side it docks, elsewhere it floats.
+    const drag = async (x, y) => { await page.mouse.move(...await spot('.panel-bar', 0.4, 0.5)); await page.mouse.down(); await page.mouse.move(...await spot('.editor-body', x, y), { steps: 6 }); await wait(60); };
+    await drag(0.01, 0.5);
+    await snap('design-drag');
+    await page.mouse.up();
+    assert.equal((await ask('state')).settings.layout.dock.image, 'left');
+    await drag(0.5, 0.4);
+    await page.mouse.up();
+    assert.equal((await ask('state')).settings.layout.dock.image, 'float');
+    await dock('Move to the right');
+    await page.click('[aria-label="Back to library"]');
+    step('the tools panel moves, floats and docks');
+
+    await page.click('[aria-label="Open Clip"]');
+    await page.waitForSelector('.ruler');
+    await wait(400);
+    await page.keyboard.press('u');
+    await pull('.glass', [0.1, 0.15], [0.35, 0.55]);
+    await page.click('[data-shape=oval]:visible');
+    await pull('.glass', [0.45, 0.15], [0.6, 0.5], 'Shift');
+    await page.click('[data-shape=star]:visible');
+    await page.click('.shapes >> text="Filled" >> visible=true');
+    await pull('.glass', [0.7, 0.15], [0.9, 0.55]);
+    let strokes = (await saved('Clip.mp4')).paint.strokes;
+    assert.deepEqual(strokes.map((s) => s.shape), ['rect', 'oval', 'star']);
+    const [a, b] = strokes[1].points;
+    assert.ok(Math.abs((b[0] - a[0]) * 16 / 9 - (b[1] - a[1])) < 0.01, 'Shift draws a circle');
+    await page.keyboard.press('e');
+    await page.mouse.click(...await spot('.glass', 0.1, 0.35));
+    assert.equal((await saved('Clip.mp4')).paint.strokes.length, 2);
+    await page.keyboard.press('u');
+    await snap('design-video');
+    await page.keyboard.press('t');
+    await page.locator('.look [aria-label=Outline]').fill('0.2');
+    await wait(200);
+    await snap('design-video-text');
+    await dock('Move to the bottom');
+    assert.ok((await sits()).in);
+    await snap('design-video-bottom');
+    await dock('Detach');
+    await snap('design-video-float');
+    step('video: shapes, text looks and the same panel');
+  },
   async tools() {
     await run(['-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=6', '-f', 'lavfi', '-i', 'sine=440:d=6', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-y', path.join(lib, 'Clip.mp4')]);
     await run(['-f', 'lavfi', '-i', 'color=c=0x336699:s=800x600', '-frames:v', '1', '-y', path.join(lib, 'Picture.png')]);
@@ -1378,10 +1489,10 @@ const parts = {
     await pull(right, [right[0] + 60, right[1]]);
     const wide = await shape();
     assert.ok(wide.x2 - wide.x1 > it.x2 - it.x1 + 40 && Math.abs(wide.x1 - it.x1) < 1, 'the side stretches');
-    await page.click('.color .now');
+    await page.click('.color .now:visible');
     await page.locator('.hex').fill('12ab9f');
     await page.keyboard.press('Enter');
-    await page.click('text="Add swatch"');
+    await page.click('.color-panel >> text="Keep"');
     await until('own swatch', async () => (await ask('state')).settings.swatches[0] === '#12ab9f');
     assert.equal((await shape()).color, '#12ab9f');
     const wheel = await page.locator('.wheel').boundingBox();

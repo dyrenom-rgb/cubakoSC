@@ -13,6 +13,7 @@ const DEFAULT_KEYS = { snip: 'Alt+Shift+S', screen: 'Alt+Shift+A', record: 'Alt+
 
 const place = (v) => v && typeof v.show === 'boolean' && [v.x, v.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1);
 const ROWS = ['marker', 'text', 'paint', 'layer', 'video', 'pc', 'mic', 'audio'];
+const EDITORS = ['image', 'video'];
 const size = (v) => v === null || (Number.isFinite(v) && v > 0 && v < 2000);
 const VALID = {
   replayOn: (v) => typeof v === 'boolean',
@@ -36,7 +37,10 @@ const VALID = {
   shortcuts: (v) => v && typeof v === 'object' && Object.entries(v).every(([k, c]) => Object.hasOwn(ACTIONS, k) && typeof c === 'string' && c.length < 40),
   shotFolder: (v) => v === null || (typeof v === 'string' && path.isAbsolute(v)),
   projectFolder: (v) => v === null || (typeof v === 'string' && path.isAbsolute(v)),
-  layout: (v) => v && ['side', 'timeline'].every((k) => size(v[k])) && Object.entries(v.rows ?? {}).every(([k, n]) => ROWS.includes(k) && size(n)),
+  layout: (v) => v && ['side', 'timeline', 'flat'].every((k) => size(v[k] ?? null))
+    && Object.entries(v.dock ?? {}).every(([k, d]) => EDITORS.includes(k) && ['left', 'right', 'top', 'bottom', 'float'].includes(d))
+    && Object.entries(v.float ?? {}).every(([k, f]) => EDITORS.includes(k) && f && ['x', 'y', 'w', 'h'].every((n) => Number.isFinite(f[n]) && Math.abs(f[n]) < 10000))
+    && Object.entries(v.rows ?? {}).every(([k, n]) => ROWS.includes(k) && size(n)),
   folder: (v) => typeof v === 'string' && path.isAbsolute(v),
   keys: (v) => v && Object.keys(DEFAULT_KEYS).every((k) => typeof v[k] === 'string' && v[k]),
 };
@@ -80,7 +84,7 @@ export function loadSettings() {
     saveShots: true, // off: screenshots are only copied
     swatches: [], // the user's own colours
     shortcuts: {}, // only the keys that were changed
-    layout: { side: null, timeline: null, rows: {} }, // sizes of the editor's panels and timeline rows, null for automatic
+    layout: { side: null, flat: null, timeline: null, rows: {}, dock: {}, float: {} }, // sizes of the editors' panels and timeline rows, null for automatic, and where the tools panels are
     keys: { ...DEFAULT_KEYS },
   };
   try {

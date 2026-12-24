@@ -1,5 +1,7 @@
 // Draws a finished frame: a clip, layers, text and annotations (called paint in the code).
 // The preview shows this, and the export uses the same drawText and drawPaint, so both look alike.
+import { curve, trace } from '../shared/shape.js';
+import { against, drawWords, lookOf } from '../shared/text-look.js';
 import { contain, layerRect, motionLength, RISE } from '../shared/geometry.js';
 
 /** One clip in the frame, with black around it. */
@@ -28,21 +30,14 @@ export function textRect(c, t, width, height) {
   c.restore();
   return { x: t.x * width - w / 2, y: t.y * height - h / 2, w, h };
 }
-const dark = (hex) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)); return r * 0.3 + g * 0.6 + b * 0.1 < 128; };
 export function drawText(c, t, width, height) {
-  const px = t.size * height, r = textRect(c, t, width, height), against = dark(t.color) ? '#ffffff' : '#000000';
+  const px = t.size * height, r = textRect(c, t, width, height), look = lookOf(t);
   c.save();
-  if (t.style === 'box') { c.fillStyle = against; c.fillRect(r.x, r.y, r.w, r.h); }
+  if (look.back) { c.globalAlpha *= look.back; c.fillStyle = look.backColor ?? against(t.color); c.fillRect(r.x, r.y, r.w, r.h); c.globalAlpha /= look.back; }
   c.font = font(t, height);
   c.textAlign = 'center';
   c.textBaseline = 'middle';
-  t.text.split('\n').forEach((line, i) => {
-    const x = t.x * width, y = r.y + px * 0.1 + (i + 0.5) * px * LINE;
-    if (t.style === 'outline') { c.strokeStyle = against; c.lineWidth = px * 0.14; c.lineJoin = 'round'; c.strokeText(line, x, y); }
-    if (t.style === 'shadow') { c.shadowColor = `${against}cc`; c.shadowBlur = px * 0.12; c.shadowOffsetX = c.shadowOffsetY = px * 0.06; }
-    c.fillStyle = t.color;
-    c.fillText(line, x, y);
-  });
+  drawWords(c, t.text.split('\n'), (i) => [t.x * width, r.y + px * 0.1 + (i + 0.5) * px * LINE], { color: t.color, look, px });
   c.restore();
 }
 /** Text at `at` seconds into its own time, fading or rising in and fading out. */
@@ -60,7 +55,28 @@ export function drawMovingText(c, t, width, height, at) {
   c.restore();
 }
 
-/** Brush strokes. 'marker' was a see-through pen in earlier versions. { tool: 'brush' | 'marker', color, size, points: [[x, y]] }, all as fractions of the frame. */
+/** A shape between two corners. Lines run from one to the other. */
+function drawShape(c, s, [[x1, y1], [x2, y2]]) {
+  if (s.shape === 'line') { c.moveTo(x1, y1); c.lineTo(x2, y2); return c.stroke(); }
+  if (!['round', 'oval', 'heart', 'bubble'].includes(s.shape)) c.lineJoin = 'miter';
+  c.translate((x1 + x2) / 2, (y1 + y2) / 2);
+  trace(c, s.shape, Math.abs(x2 - x1), Math.abs(y2 - y1));
+  if (s.fill) { c.fillStyle = s.color; c.fill(); }
+  c.stroke();
+}
+const probe = new OffscreenCanvas(1, 1).getContext('2d');
+/** Whether a drawn shape is within `pad` pixels of a point, in a frame of width x height. */
+export function shapeTouches(s, x, y, pad, width, height) {
+  const [[x1, y1], [x2, y2]] = s.points.map(([px, py]) => [px * width, py * height]), path = new Path2D(), line = s.shape === 'line';
+  if (line) { path.moveTo(x1, y1); path.lineTo(x2, y2); } else trace(path, s.shape, Math.abs(x2 - x1), Math.abs(y2 - y1));
+  const px = x * width - (line ? 0 : (x1 + x2) / 2), py = y * height - (line ? 0 : (y1 + y2) / 2);
+  probe.lineWidth = s.size * height + pad * 2;
+  return probe.isPointInStroke(path, px, py) || (!!s.fill && !line && probe.isPointInPath(path, px, py));
+}
+/**
+ * Annotations, all as fractions of the frame: { tool: 'brush' | 'marker', color, size, points: [[x, y], ...] }, or
+ * { tool: 'shape', shape, fill, color, size, points: [corner, corner] }. 'marker' was a see-through pen in earlier versions.
+ */
 export function drawPaint(c, strokes, width, height) {
   for (const s of strokes) {
     c.save();
@@ -70,10 +86,8 @@ export function drawPaint(c, strokes, width, height) {
     c.lineWidth = s.size * height;
     c.beginPath();
     const p = s.points.map(([x, y]) => [x * width, y * height]);
-    c.moveTo(...p[0]);
-    if (p.length === 1) c.lineTo(p[0][0] + 0.01, p[0][1]);
-    for (let i = 1; i < p.length - 1; i++) c.quadraticCurveTo(...p[i], (p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2);
-    if (p.length > 1) c.lineTo(...p.at(-1));
+    if (s.tool === 'shape') { drawShape(c, s, p); c.restore(); continue; }
+    curve(c, p);
     c.stroke();
     c.restore();
   }

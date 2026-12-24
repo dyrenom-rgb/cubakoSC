@@ -21,7 +21,7 @@ const ICONS = {
   replay: 'M5 4v5h5M5.5 9a8 8 0 1 1-1 6M12 8v5l3 2',
   back: 'M20 12H5M11 6l-6 6 6 6', play: 'M8 5v14l11-7z', pause: 'M8 5v14M16 5v14',
   grip: 'M9 5v.01M15 5v.01M9 12v.01M15 12v.01M9 19v.01M15 19v.01', crop: 'M7 3v14h14M3 7h14v14', move: 'M6 4l12 8-6 1-3 6z', arrow: 'M5 19L19 5M10 5h9v9',
-  box: 'M4 6h16v12H4z', text: 'M6 6h12M12 6v13', blur: 'M5 5h4v4H5zM15 5h4v4h-4zM10 10h4v4h-4zM5 15h4v4H5zM15 15h4v4h-4z',
+  box: 'M3 3h11v11H3zM21 15a6 6 0 1 1-12 0a6 6 0 1 1 12 0', paint: 'M4 20c0-4 2-6 5-5s2 5-5 5zM10 14L20 4', panel: 'M3 4h18v16H3zM14 4v16', text: 'M6 6h12M12 6v13', blur: 'M5 5h4v4H5zM15 5h4v4h-4zM10 10h4v4h-4zM5 15h4v4H5zM15 15h4v4h-4z',
 };
 export function icon(name) {
   const NS = 'http://www.w3.org/2000/svg';
