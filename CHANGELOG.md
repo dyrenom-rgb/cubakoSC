@@ -2,6 +2,17 @@
 
 Versions follow [Semantic Versioning](https://semver.org). While the first number is 0, anything may still change.
 
+## Unreleased
+
+- Recordings no longer stutter when the PC is busy. Sound waits in a queue instead of being replaced by silence. Holes in older recordings cannot be repaired.
+- Desktop sound is recorded in stereo, exactly as it plays. It used to go through noise removal and automatic volume meant for calls.
+- The Clean tab has Voice only, which keeps speech and turns down keyboard, clicks and other noise.
+- Delete in the timeline takes out only the selected piece. Delete a picture and its desktop and microphone sound stay in place. Ripple delete takes out the whole stretch and closes the gap.
+- Trim one track by itself, or switch Ripple on to trim the whole clip and close up.
+- Select several pieces with Ctrl and click or by dragging a frame, and move them together.
+- Arrange brings video layers and texts forward or sends them to the back, also with keys.
+- Drag a frame in the Library to select files.
+
 ## 0.1.1
 
 - Snips work on every monitor. They open on the one the mouse is on and follow it to another.

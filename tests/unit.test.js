@@ -80,8 +80,30 @@ test('audio feed fills gaps and drops excess', () => {
   f.start(); now = 1000; f.push(Buffer.alloc(480 * 16));
   assert.equal(bytes / 16, 48000);
   for (let i = 0; i < 100; i++) f.push(Buffer.alloc(480 * 16));
-  assert.ok(bytes / 16 <= 48000 + 150 * 48);
-  now = 5000; f.tick(); assert.ok(bytes / 16 >= 48 * 4850);
+  assert.ok(bytes / 16 <= 48000 + 250 * 48);
+  now = 5000; f.tick(); assert.ok(bytes / 16 >= 48 * 4500);
+});
+
+test('sound that only arrives late is kept whole', () => {
+  // A tone, with the PC stalling for up to 0.7 s about once a second, after which everything arrives at once.
+  let now = 0, sent = 0;
+  const out = [], f = new AudioFeed((b) => { for (let i = 0; i < b.length; i += 16) out.push(b.readFloatLE(i)); }, () => now), waiting = [];
+  f.start();
+  for (let i = 0; i < 893; i++) {
+    now += 1024 / 48;
+    const b = Buffer.alloc(1024 * 16);
+    for (let j = 0; j < 1024; j++, sent++) b.writeFloatLE(Math.cos(sent * 0.05), j * 16);
+    waiting.push(b);
+    f.tick();
+    if (i % 47 < [8, 20, 33][i % 3]) continue;
+    while (waiting.length) f.push(waiting.shift());
+  }
+  let quiet = 0, longest = 0;
+  for (const v of out.slice(48000)) { quiet = Math.abs(v) < 0.01 ? quiet + 1 : 0; longest = Math.max(longest, quiet); }
+  assert.ok(longest < 5, `${longest} silent samples in a row`);
+  const jump = out.slice(48000).reduce((most, v, i, a) => (i ? Math.max(most, Math.abs(v - a[i - 1])) : 0), 0);
+  assert.ok(jump < 0.06, `a click of ${jump}`);
+  assert.ok(Math.abs(out.length / 48 - now) < 80);
 });
 
 test('audio feed settles a small lasting offset', () => {
@@ -91,7 +113,7 @@ test('audio feed settles a small lasting offset', () => {
     f.start();
     now = 1000;
     f.push(Buffer.alloc((1000 + start) * 48 * 16));
-    for (let i = 0; i < 300; i++) { now += 1024 / 48; f.push(Buffer.alloc(1024 * 16)); }
+    for (let i = 0; i < 900; i++) { now += 1024 / 48; f.push(Buffer.alloc(1024 * 16)); }
     assert.ok(Math.abs(frames / 48 - now) < 45, `${start}: ${frames / 48 - now} ms left`);
   }
 });
@@ -210,4 +232,133 @@ test('stretching a turned and scaled shape keeps its other side still', () => {
   near(after.h, before.h);
   side(before, -1).forEach((v, i) => near(v, side(after, -1)[i]));
   assert.deepEqual([turn(190), turn(-181), turn(360)], [-170, 179, 0]);
+});
+
+const tl = await import('../src/shared/timeline.js');
+const tracksOf = () => ['pc', 'mic'];
+const row = (...ends) => ends.slice(1).map((end, i) => ({ ...g.newClip(i + 1, 'a', 10), start: ends[i], end }));
+const shown = (clips) => clips.map((c) => (c.gap ? '-' : tl.partsOf(c, tracksOf()).map((p) => p[0]).join('')) + +g.clipLength(c).toFixed(3)).join(' ');
+
+test('deleting one part leaves the others, and the time it took', () => {
+  const clips = row(0, 2, 5, 9), o = { tracksOf };
+  assert.equal(shown(tl.lift(clips, new Map([[2, ['video']]]), o)), 'vpm2 pm3 vpm4');
+  assert.equal(shown(tl.lift(clips, new Map([[2, ['video', 'pc', 'mic']]]), o)), 'vpm2 -3 vpm4');
+  assert.equal(shown(tl.lift(clips, new Map([[1, ['video', 'pc', 'mic']], [2, ['video', 'pc', 'mic']]]), o)), '-5 vpm4');
+  assert.equal(shown(tl.lift(clips, new Map([[3, ['video', 'pc', 'mic']]]), o)), 'vpm2 vpm3', 'nothing trails at the end');
+  assert.equal(shown(tl.lift(clips, new Map([[3, ['video', 'pc', 'mic']]]), { ...o, until: 7 })), 'vpm2 vpm3 -2', 'unless a layer still plays there');
+  const items = [{ at: 1 }, { at: 3 }, { at: 6 }];
+  assert.equal(shown(tl.ripple(clips, new Set([2]), items, o)), 'vpm2 vpm4');
+  assert.deepEqual(items.map((x) => x.at), [1, 2, 3]);
+});
+
+test('trimming one part never moves anything else', () => {
+  let ids = 50;
+  const o = { tracksOf, duration: 10, newId: () => ++ids }, all = ['video', 'pc', 'mic'], clips = row(0, 4, 8);
+  const trim = (list, id, side, by, parts) => tl.tidy(parts.reduce((l, p) => tl.trimPart(l, p, id, side, by, o).clips, list), o);
+  const pieces = (list, p) => tl.runs(list, p).map((r) => +(g.startOf(list, r.to + 1) - g.startOf(list, r.from)).toFixed(3)).join(' ');
+  const cut = trim(clips, 1, 'end', -1, ['video']);
+  assert.equal(shown(cut), 'vpm3 pm1 vpm4');
+  assert.deepEqual([pieces(cut, 'video'), pieces(cut, 'pc')], ['3 4', '4 4'], 'the sound is still one piece');
+  assert.deepEqual(tl.cutsOf(cut), [0, 4, 8]);
+  assert.equal(shown(trim(cut, 1, 'end', -1, ['video'])), 'vpm2 pm2 vpm4');
+  assert.equal(shown(trim(cut, 1, 'end', 0.5, ['video'])), 'vpm3.5 pm0.5 vpm4');
+  assert.equal(shown(trim(cut, 1, 'end', 3, ['video'])), 'vpm4 vpm4', 'back to where it was, and no further');
+  assert.equal(shown(trim(cut, 1, 'end', -2, ['mic'])), 'vpm2 vp1 p1 vpm4', 'past where the picture ends');
+  const front = trim(clips, 1, 'start', 1, ['video']);
+  assert.equal(shown(front), 'pm1 vpm3 vpm4');
+  assert.equal(shown(trim(front, tl.runs(front, 'video').map((r) => front[r.from].id)[0], 'start', -5, ['video'])), 'vpm4 vpm4');
+  const gap = trim(clips, 2, 'start', 1.5, all), after = gap[2].id;
+  assert.equal(shown(gap), 'vpm4 -1.5 vpm2.5');
+  assert.equal(shown(trim(gap, after, 'start', -1, all)), 'vpm4 -0.5 vpm3.5');
+  assert.equal(shown(trim(gap, after, 'start', -1, ['pc'])), 'vpm4 -0.5 p1 vpm2.5');
+  assert.equal(shown(trim(gap, 1, 'end', 9, all)), 'vpm5.5 vpm2.5', 'fills the gap and stops');
+  assert.equal(shown(trim(clips, 1, 'end', 1, all)), 'vpm4 vpm4', 'no room');
+  assert.equal(shown(trim(clips, 2, 'end', 5, all)), 'vpm4 vpm6', 'as far as the file goes');
+  assert.equal(shown(trim(clips, 2, 'end', -1, all)), 'vpm4 vpm3');
+  assert.equal(shown(trim(clips, 1, 'end', -9, all)), 'vpm0.1 -3.9 vpm4');
+  const faded = structuredClone(clips); faded[0].audio.pc.fadeOut = 1; faded[0].audio.mic.fadeOut = 1;
+  const [a, b] = trim(faded, 1, 'end', -1, ['video', 'mic']);
+  assert.deepEqual([a.audio.pc.fadeOut, a.audio.mic.fadeOut, b.audio.pc.fadeOut], [0, 1, 1], 'fades stay with the end of their own sound');
+  for (const list of [cut, gap, front]) assert.ok(Math.abs(g.totalLength(list) - 8) < 1e-6);
+});
+
+test('ripple trimming closes up and takes what is on top along', () => {
+  let ids = 50;
+  const o = { tracksOf, duration: 10, newId: () => ++ids }, clips = row(0, 4, 8), at = () => [{ at: 1 }, { at: 3.5 }, { at: 6 }];
+  clips[0].audio.pc.fadeOut = 0.5;
+  const trim = (...a) => { const items = at(), r = tl.trimRipple(clips, ...a, items, o); return [shown(r.clips), items.map((x) => x.at).join(' '), r]; };
+  assert.deepEqual(trim(1, 'end', -1).slice(0, 2), ['vpm3 vpm4', '1 3 5']);
+  assert.equal(trim(1, 'end', -1)[2].clips[0].audio.pc.fadeOut, 0.5);
+  assert.deepEqual(trim(1, 'start', 2).slice(0, 2), ['vpm2 vpm4', '0 1.5 4']);
+  assert.equal(trim(1, 'start', 2)[2].clips[0].start, 2);
+  assert.deepEqual(trim(2, 'end', 9).slice(0, 2), ['vpm4 vpm6', '1 3.5 6']);
+  assert.deepEqual(trim(1, 'end', 2).slice(0, 2), ['vpm6 vpm4', '1 3.5 8']);
+});
+
+test('layers go in front of and behind each other', () => {
+  const list = [{ id: 1, at: 0 }, { id: 2, at: 20 }, { id: 3, at: 1 }, { id: 4, at: 2 }], order = (way, ...ids) => tl.arrange(list, new Set(ids), way, (x) => ({ at: x.at, len: 5 })).map((x) => x.id).join('');
+  assert.deepEqual([order('front', 1), order('back', 4), order('forward', 1), order('backward', 4), order('forward', 4), order('back', 3, 4), order('forward', 1, 3)], ['2341', '4123', '2314', '1243', '1234', '3412', '2413']);
+});
+
+test('the export leaves deleted pictures black and deleted sound out', () => {
+  const info = { width: 1920, height: 1080, duration: 10, matrix: 'bt709', tracks: ['pc'], mono: [false] }, base = { file: 'a.mp4', info, crop: g.FULL, start: 0, end: 3, audio: { pc: g.SOUND, mic: g.SOUND } };
+  const args = exportArgs({ clips: [base, { ...base, hidden: true }, { ...base, hidden: true, audio: { pc: { ...g.SOUND, muted: true }, mic: g.SOUND } }, base], edit: { ratio: 'free', fit: false, sound: { pc: true, mic: true }, volume: { pc: 1, mic: 1 } }, output: { format: 'mp4', fps: 60 }, encoder: 'libx264', out: 'o.mp4' });
+  const fc = args[args.indexOf('-filter_complex') + 1];
+  assert.equal(fc.match(/color=c=black/g).length, 2);
+  assert.equal(args.filter((a) => a === '-i').length, 3, 'the gap opens no file');
+  assert.match(fc, /amix=inputs=4/);
+});
+
+const sm = await import('../src/shared/soundmix.js');
+/** Feeds two tones as chunks of 10 ms and returns what comes out, by channel. */
+function mixed({ seconds = 4, lose = () => false, late = () => 0, clock = [1, 1] }) {
+  const out = [[], [], [], []], mix = new sm.SoundMix((b) => { for (let i = 0; i < b.length; i++) out[i % 4].push(b[i]); }), all = [];
+  for (const w of [0, 1]) for (let k = 0; k < seconds * 100; k++) {
+    if (lose(w, k)) continue;
+    const chunk = new Float32Array(960);
+    for (let i = 0; i < 480; i++) chunk[i * 2] = chunk[i * 2 + 1] = 0.5 * Math.sin((k * 480 + i) * (w ? 0.05 : 0.03));
+    all.push({ w, time: k * 10000 * clock[w] + ((k * 7) % 5) * 150, chunk, comes: k * 10 + late(w, k), k });
+  }
+  all.sort((a, b) => a.comes - b.comes || a.k - b.k);
+  let ticked = 0;
+  for (const c of all) { for (; ticked < c.comes; ticked += 100) mix.tick(); mix.push(c.w, c.time, c.chunk); }
+  return out;
+}
+const silentRun = (a) => { let run = 0, most = 0; for (const v of a) { run = Math.abs(v) < 1e-6 ? run + 1 : 0; most = Math.max(most, run); } return most; };
+const roughest = (a) => a.reduce((n, v, i) => (i ? Math.max(n, Math.abs(v - a[i - 1])) : 0), 0);
+
+test('desktop and microphone sound stay whole and in step when they come late', () => {
+  const [pc, , mic] = mixed({ late: (w, k) => (k % 90 > 60 ? (90 - (k % 90)) * 10 : 0) });
+  assert.ok(pc.length > 48000 * 3.9);
+  for (const [a, step] of [[pc, 0.03], [mic, 0.05]]) {
+    assert.ok(silentRun(a) < 5 && roughest(a) < 0.03, `${silentRun(a)} silent, ${roughest(a)} apart`);
+    assert.ok(Math.abs(a[100000] - 0.5 * Math.sin(100000 * step)) < 0.01, 'every sample in its place');
+  }
+});
+test('only sound that was never captured becomes silence, in its own place', () => {
+  const [pc, , mic] = mixed({ lose: (w, k) => w === 0 && k >= 100 && k < 107 });
+  assert.ok(Math.abs(silentRun(pc) - 7 * 480) < 60, `${silentRun(pc)}`);
+  assert.ok(silentRun(mic) < 5);
+  assert.ok(Math.abs(pc[150000] - 0.5 * Math.sin(150000 * 0.03)) < 0.03, 'and after it the sound is where it belongs');
+});
+test('a microphone that stops does not hold up the desktop sound', () => {
+  const [pc, , mic] = mixed({ lose: (w, k) => w === 1 && k >= 100 && k < 250 });
+  assert.ok(silentRun(pc) < 5 && pc.length > 48000 * 3.9);
+  assert.ok(Math.abs(silentRun(mic) - 150 * 480) < 1100, `${silentRun(mic)}`);
+});
+test('clocks that run apart are followed without a gap', () => {
+  const [pc, , mic] = mixed({ seconds: 100, clock: [1.0005, 0.9995] });
+  for (const a of [pc, mic]) assert.ok(silentRun(a.slice(0, -1000)) < 5 && roughest(a) < 0.04);
+  assert.ok(Math.abs(pc.length / 48 - 100000) < 120, `${pc.length / 48}`);
+});
+test('other sample rates and surround become 48 kHz stereo', () => {
+  for (const rate of [44100, 96000]) {
+    const go = sm.resampler(rate), out = [];
+    for (let k = 0; k < 100; k++) { const n = rate / 100, x = Float32Array.from({ length: n * 2 }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 1000 * (k * n + (i >> 1))) / rate)); out.push(...go(x)); }
+    const l = out.filter((_, i) => i % 2 === 0), w = 2 * Math.cos((2 * Math.PI * 1000) / 48000);
+    assert.ok(Math.abs(l.length - 48000) < 60, `${l.length}`);
+    for (let i = 100; i < l.length - 1; i++) assert.ok(Math.abs(w * l[i] - l[i - 1] - l[i + 1]) < 0.003, `${rate} at ${i}`);
+  }
+  assert.deepEqual([...sm.toStereo([Float32Array.of(0.5), Float32Array.of(0.25)])], [0.5, 0.25]);
+  assert.deepEqual([...sm.toStereo([Float32Array.of(0.5)])], [0.5, 0.5]);
 });

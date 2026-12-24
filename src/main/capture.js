@@ -4,13 +4,27 @@ import { FFMPEG, captureArgs } from './ffmpeg.js';
 
 const RATE = 48; // samples per ms
 const FRAME = 16; // 4 channels of float32
-const DRIFT = 150 * RATE; // corrected at once
-const OFFSET = 40 * RATE; // corrected when it lasts for about a second
-const SETTLE = 48; // buffers in that second
+const OFFSET = 40 * RATE; // smaller differences are left alone
+const LOST = 250 * RATE; // more than this is sound that never came, or came twice
+const STALL = 1000 * RATE; // how long to wait for late sound before the encoder gets silence instead
+const WINDOW = 1000; // ms over which the smallest delay is looked at
+const BEND = 0.01; // how much faster or slower sound may run while it catches up, too little to hear
+
+/** `frames` of sound stretched or squeezed to `want` frames, by drawing a line between samples. */
+function bend(buf, frames, want) {
+  const from = new Float32Array(frames * 4), to = new Float32Array(want * 4);
+  Buffer.from(from.buffer).set(buf.subarray(0, frames * FRAME));
+  for (let i = 0; i < want; i++) {
+    const at = want > 1 ? (i * (frames - 1)) / (want - 1) : 0, a = Math.floor(at), b = Math.min(frames - 1, a + 1);
+    for (let c = 0; c < 4; c++) to[i * 4 + c] = from[a * 4 + c] + (from[b * 4 + c] - from[a * 4 + c]) * (at - a);
+  }
+  return Buffer.from(to.buffer);
+}
 
 /**
- * Keeps sound locked to the wall clock the video uses. Gaps are filled with silence and excess is
- * dropped, so a stalled or slightly fast sound device cannot slide out of sync over hours.
+ * Keeps sound locked to the wall clock the video uses, so a slightly fast or slow sound device cannot slide out of sync
+ * over hours. On a busy PC sound arrives late and then all at once. Nothing is missing then, so nothing may be put in:
+ * only the smallest delay of the last second counts. What is left is made up by playing a touch faster or slower.
  */
 export class AudioFeed {
   constructor(write, now = () => performance.now()) {
@@ -18,10 +32,11 @@ export class AudioFeed {
     this.now = now;
     this.t0 = null;
     this.sent = 0;
-    this.skip = 0;
-    this.sum = this.count = 0;
+    this.owed = 0; // frames still to add (or, below zero, to take out) by bending
+    this.least = Infinity;
+    this.since = 0;
   }
-  start() { this.t0 = this.now(); }
+  start() { this.t0 = this.since = this.now(); }
   due() { return Math.round((this.now() - this.t0) * RATE); }
   silence(frames) {
     this.write(Buffer.alloc(frames * FRAME));
@@ -29,26 +44,24 @@ export class AudioFeed {
   }
   push(buf) {
     if (this.t0 === null) return;
-    const frames = Math.floor(buf.length / FRAME);
-    const gap = this.due() - (this.sent + frames);
-    if (gap < -DRIFT) return;
-    if (gap > DRIFT) this.silence(gap);
-    const cut = Math.min(this.skip, frames);
-    this.skip -= cut;
-    if (cut < frames) this.write(cut ? buf.subarray(cut * FRAME) : buf);
-    this.sent += frames - cut;
-    this.sum += this.due() - this.sent;
-    if (++this.count < SETTLE) return;
-    const offset = Math.round(this.sum / this.count);
-    this.sum = this.count = 0;
-    if (offset > OFFSET) this.silence(offset);
-    else if (offset < -OFFSET) this.skip = -offset;
+    const frames = Math.floor(buf.length / FRAME), behind = () => this.due() - this.sent;
+    if (!frames || behind() - frames < -LOST) return; // silence already stands in for this
+    if (!this.sent && behind() > frames) this.silence(behind() - frames); // the first sound begins where the video is
+    const most = Math.floor(frames * BEND), change = Math.max(-most, Math.min(most, this.owed));
+    this.write(change ? bend(buf, frames, frames + change) : buf);
+    this.sent += frames + change;
+    this.owed -= change;
+    this.least = Math.min(this.least, behind());
+    if (this.now() - this.since < WINDOW) return;
+    if (this.least > LOST) { this.silence(this.least); this.owed = 0; } else this.owed = Math.abs(this.least) > OFFSET ? this.least : 0;
+    this.least = Infinity;
+    this.since = this.now();
   }
   /** Called on a timer so the encoder never waits on a silent source. */
   tick() {
     if (this.t0 === null) return;
     const gap = this.due() - this.sent;
-    if (gap > 2 * DRIFT) this.silence(gap - DRIFT);
+    if (gap > STALL) this.silence(gap - STALL / 2);
   }
 }
 

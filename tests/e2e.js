@@ -24,7 +24,7 @@ if (!part) {
     c.stderr.on('data', (d) => { out += d; });
     c.on('close', (code) => { console.log(`--- ${p}: ${code ? 'FAILED' : 'passed'}\n${out.trim()}`); resolve(code); });
   });
-  const results = await Promise.all(['capture', 'signs', 'panels', 'audio', 'mic', 'editor', 'layers', 'image', 'tools', 'sound', 'playback'].map(runPart));
+  const results = await Promise.all(['capture', 'signs', 'panels', 'audio', 'mic', 'editor', 'timeline', 'layers', 'image', 'tools', 'sound', 'playback'].map(runPart));
   results.push(await runPart('library')); // moves the real mouse, so it runs alone
   process.exit(results.some(Boolean) ? 1 : 0);
 }
@@ -32,7 +32,7 @@ if (!part) {
 const dir = path.join(root, part), lib = path.join(dir, 'library'), data = path.join(dir, 'data'), shots = path.join(root, 'shots');
 await fs.rm(dir, { recursive: true, force: true });
 for (const d of [lib, data, shots]) await fs.mkdir(d, { recursive: true });
-const keys = { capture: ['F13', 'F14', 'F15'], mic: ['F16', 'F17', 'F18'], editor: ['F19', 'F20', 'F21'], image: ['F22', 'F23', 'F24'], layers: ['8', '9', '0'], signs: ['1', '2', '3'], panels: ['4', '5', '6'], audio: ['F13', 'F14', 'F15'], tools: ['F16', 'F17', 'F18'], sound: ['F19', 'F20', 'F21'], playback: ['F22', 'F23', 'F24'], library: ['7', '8', '9'] }[part];
+const keys = { timeline: ['A', 'B', 'D'], capture: ['F13', 'F14', 'F15'], mic: ['F16', 'F17', 'F18'], editor: ['F19', 'F20', 'F21'], image: ['F22', 'F23', 'F24'], layers: ['8', '9', '0'], signs: ['1', '2', '3'], panels: ['4', '5', '6'], audio: ['F13', 'F14', 'F15'], tools: ['F16', 'F17', 'F18'], sound: ['F19', 'F20', 'F21'], playback: ['F22', 'F23', 'F24'], library: ['7', '8', '9'] }[part];
 await fs.writeFile(path.join(data, 'settings.json'), JSON.stringify({ folder: lib, replaySeconds: 15, mic: part === 'mic', keys: { snip: `Ctrl+Alt+${keys[0]}`, screen: `Ctrl+Shift+${keys[0]}`, record: `Ctrl+Alt+${keys[1]}`, replay: `Ctrl+Alt+${keys[2]}` } }));
 
 const step = (m) => console.log(`${(performance.now() / 1000).toFixed(1).padStart(5)}s  ${m}`);
@@ -162,7 +162,8 @@ const parts = {
     step('whole monitor captured with one shortcut');
     if (monitors > 1) {
       const at = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('overlay')).getBounds());
-      const sizeOf = async (n) => { await until(`screenshot ${n}`, async () => (await shotFiles()).length === n && !(await snipShown())); const i = await probe(path.join(lib, 'Screenshots', (await shotFiles()).sort().at(-1))); return [i.width, i.height]; };
+      const sizeOf = async (n) => { await until(`screenshot ${n}`, async () => (await shotFiles()).length === n && !(await snipShown())); const made = await Promise.all((await shotFiles()).map(async (f) => { const file = path.join(lib, 'Screenshots', f); return { file, at: (await fs.stat(file)).mtimeMs }; }));
+        const i = await probe(made.sort((a, b) => b.at - a.at)[0].file); return [i.width, i.height]; }; // by time: two in one second get names that sort the other way
       const first = await point(0), second = await point(1), real = (d) => [d.width, d.height].map((v) => Math.round(v * d.scale));
       // Opens where the mouse is.
       await press(keys[0]);
@@ -330,6 +331,168 @@ const parts = {
     step('unfinished recording recovered');
   },
 
+  async timeline() {
+    const sound = (hz) => ['-f', 'lavfi', '-i', `sine=${hz}:d=9`];
+    await Promise.all([run(['-f', 'lavfi', '-i', 'color=c=#c04040:s=1280x720:r=30:d=9', ...sound(440), ...sound(2000), '-map', '0', '-map', '1', '-map', '2', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+      '-metadata:s:a:0', 'handler_name=PC audio', '-metadata:s:a:1', 'handler_name=Microphone', path.join(lib, 'Take.mp4')]),
+      ...[['Blue', '#2040c0'], ['Green', '#20a040']].map(([n, c]) => run(['-f', 'lavfi', '-i', `color=c=${c}:s=640x360:r=30:d=6`, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', path.join(lib, `${n}.mp4`)]))]);
+    step('videos made');
+    await launch();
+    await until('listed', async () => await page.locator('.item').count() === 3);
+    step('library open');
+    const box = async (sel, i = 0) => page.locator(sel).nth(i).boundingBox();
+
+    // The library: a frame from an empty place selects what it touches.
+    const [a, b, g] = [await box('.item', 0), await box('.item', 1), await box('.grid')], names = () => page.locator('.item.picked').count();
+    const frame = async (x1, y1, x2, y2) => { await page.mouse.move(x1, y1); await page.mouse.down(); await page.mouse.move((x1 + x2) / 2, (y1 + y2) / 2, { steps: 3 }); await page.mouse.move(x2, y2, { steps: 3 }); };
+    await frame(g.x + 6, a.y + a.height + 14, a.x + 30, a.y + 20);
+    assert.equal(await names(), 1);
+    await page.mouse.move(b.x + 20, b.y + 20, { steps: 3 });
+    assert.equal(await names(), 2);
+    await snap('library-frame');
+    await page.keyboard.press('Escape');
+    assert.equal(await names(), 0, 'Esc gives up');
+    await page.mouse.up();
+    await frame(g.x + 6, a.y + a.height + 14, g.x + g.width - 30, a.y + 5); await page.mouse.up();
+    assert.equal(await names(), 3);
+    assert.equal(await page.locator('.select-frame').count(), 0);
+    await page.mouse.click(g.x + 200, a.y + a.height + 60);
+    assert.equal(await names(), 0, 'a click beside the files selects nothing');
+    step('library: frame selects one, two, all; Esc and a click undo it');
+
+    await page.click('[aria-label="Open Take"]');
+    await page.waitForSelector('.clip');
+    const ruler = await box('.ruler'), px = ruler.width / 9, x = (s) => ruler.x + s * px;
+    const count = async () => [await page.locator('.piece.clip').count(), await page.locator('[data-kind=pc]').count(), await page.locator('[data-kind=mic]').count(), await page.locator('.piece.gap').count()].join(' ');
+    const time = async () => Number(/\/ 0:([\d.]+)/.exec(await page.locator('.transport output').textContent())[1]);
+    const saved = async () => { await page.keyboard.press('Control+s'); await wait(150); return page.evaluate((n) => window.cubakosc.ask('loadEdit', n), 'Take.mp4'); };
+    for (const s of [3, 6]) { await page.mouse.click(x(s), ruler.y + 10); await page.keyboard.press('s'); }
+    assert.equal(await count(), '3 3 3 0');
+
+    // Deleting a picture leaves its sound and its place.
+    await page.locator('.piece.clip').nth(1).click();
+    await page.keyboard.press('Delete');
+    assert.equal(await count(), '2 3 3 0');
+    assert.equal(await time(), 9);
+    assert.ok(Math.abs((await box('.piece.clip', 1)).x - x(6)) < 3, 'the last clip did not move');
+    await snap('timeline-lift');
+    // With its sound too it is a gap, which Delete closes.
+    await page.locator('[data-kind=pc]').nth(1).click();
+    await page.locator('[data-kind=mic]').nth(1).click({ modifiers: ['Control'] });
+    assert.equal(await page.locator('.piece[aria-pressed=true]').count(), 2);
+    await page.keyboard.press('Delete');
+    assert.equal(await count(), '2 2 2 1');
+    await snap('timeline-gap');
+    await page.locator('.piece.gap').click();
+    await page.keyboard.press('Delete');
+    assert.deepEqual([await count(), await time()], ['2 2 2 0', 6]);
+    await page.keyboard.press('Control+z');
+    assert.deepEqual([await count(), await time()], ['2 2 2 1', 9]);
+
+    // Playing runs through the gap at the right speed.
+    await page.mouse.click(x(2.5), ruler.y + 10);
+    await page.keyboard.press('Space');
+    const now = async () => Number(/0:([\d.]+) \//.exec(await page.locator('.transport output').textContent())[1]);
+    await until('in the gap', async () => await now() > 3.2);
+    const t0 = Date.now(), p0 = await now();
+    await until('after the gap', async () => await now() > 6.6, 8000);
+    const pace = (await now() - p0) / ((Date.now() - t0) / 1000);
+    await page.keyboard.press('Space');
+    assert.ok(pace > 0.85 && pace < 1.15, `pace ${pace}`);
+    step(`plays through a gap at ${pace.toFixed(2)}x`);
+    await page.keyboard.press('Control+z');
+    assert.equal(await count(), '2 3 3 0');
+
+    const export1 = async () => {
+      const had = await files(/^Edit.*mp4$/);
+      await page.click('text="Export" >> nth=-1');
+      const [out] = await until('export', async () => { const n = (await files(/^Edit.*mp4$/)).filter((f) => !had.includes(f)); return n.length && n; }, 40000);
+      const file = path.join(lib, out), color = async (at) => { const { stdout } = await exec(FFMPEG, ['-v', 'error', '-ss', String(at), '-i', file, '-frames:v', '1', '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-'], { encoding: 'buffer' }); return [...stdout]; };
+      const level = async (hz, at) => Number(/mean_volume: ([-\d.]+)/.exec(await run(['-ss', String(at), '-t', '1', '-i', file, '-af', `bandpass=f=${hz}:w=50,volumedetect`, '-vn', '-f', 'null', '-']))[1]);
+      return { info: await probe(file), color, level };
+    };
+    let made = await export1();
+    const [c1, c2, c3] = [await made.color(1.5), await made.color(4.5), await made.color(7.5)], [l1, l2] = [await made.level(440, 1), await made.level(440, 4)];
+    assert.ok(Math.abs(made.info.duration - 9) < 0.15);
+    assert.ok(c1[0] > 150 && c3[0] > 150 && Math.max(...c2) < 8, `pictures ${c1} | ${c2} | ${c3}`);
+    assert.ok(Math.abs(l1 - l2) < 1, `the sound goes on: ${l1}, ${l2}`);
+    step(`export: black where the picture was deleted, sound ${l1} and ${l2} dB`);
+
+    // Trimming. Without Ripple only the picture changes, and the sound stays one piece.
+    const pull = async (sel, i, side, by) => { const p = await box(sel, i), at = side === 'end' ? p.x + p.width - 4 : p.x + 4; await page.mouse.move(at, p.y + p.height - 6); await page.mouse.down(); await page.mouse.move(at + by * px * 0.5, p.y + p.height - 6, { steps: 3 }); await page.mouse.move(at + by * px, p.y + p.height - 6, { steps: 3 }); await page.mouse.up(); };
+    await page.keyboard.press('r');
+    assert.equal(await page.locator('.transport input[type=checkbox]').isChecked(), false);
+    await pull('.piece.clip', 0, 'end', -1);
+    assert.deepEqual([await count(), await time()], ['2 3 3 0', 9]);
+    assert.ok(Math.abs((await box('.piece.clip', 0)).width - 2 * px) < 5);
+    await pull('[data-kind=mic]', 2, 'start', 1);
+    assert.deepEqual([await count(), await time()], ['2 3 3 0', 9]);
+    assert.ok(Math.abs((await box('[data-kind=mic]', 2)).width - 2 * px) < 5 && Math.abs((await box('.piece.clip', 1)).width - 3 * px) < 5, 'only the microphone got shorter');
+    await pull('.piece.clip', 0, 'end', 3);
+    assert.ok(Math.abs((await box('.piece.clip', 0)).width - 5 * px) < 5, 'pulled back over the deleted part');
+    await page.keyboard.press('Control+z');
+    // With Ripple the whole clip goes and the rest closes up.
+    await page.keyboard.press('r');
+    await pull('.piece.clip', 1, 'start', 1);
+    assert.ok(Math.abs(await time() - 8) < 0.1, `after a ripple trim ${await time()}`);
+    await page.keyboard.press('Control+z');
+    step('trims: in place, back out, and closing up');
+
+    // Two layers in one place: the order decides what is seen. A frame and Ctrl+A select across rows.
+    for (const n of ['Blue', 'Green']) {
+      await page.mouse.click(x(0) + 1, ruler.y + 10);
+      await page.keyboard.press('Shift+V');
+      await page.click(`.picker [data-name="${n}.mp4"]`);
+      await page.click('dialog >> text="Add layer"');
+      await until('layer', async () => await page.locator('.piece.layer').count() === (n === 'Blue' ? 1 : 2));
+    }
+    const layers = async () => (await saved()).layers.map((l) => l.name[0]).join('');
+    assert.equal(await layers(), 'BG');
+    await page.keyboard.press('Control+Shift+[');
+    assert.equal(await layers(), 'GB');
+    await page.keyboard.press('Control+]');
+    assert.equal(await layers(), 'BG');
+    await page.click('text="Arrange"');
+    await page.click('.menu >> text="Send to back"');
+    assert.equal(await layers(), 'GB');
+    await page.keyboard.press('Alt+ArrowRight');
+    assert.ok(Math.abs((await saved()).layers[0].at - 1 / 30) < 0.03);
+    await page.keyboard.press('Control+a');
+    assert.equal(await page.locator('.piece[aria-pressed=true]').count(), await page.locator('.piece').count());
+    const l1y = await box('.piece.layer', 0), l2y = await box('.piece.layer', 1);
+    await frame(x(8.2), l1y.y + 4, x(5.5), l2y.y + l2y.height - 4);
+    await snap('timeline-frame');
+    await page.mouse.up();
+    assert.deepEqual([await page.locator('.piece[aria-pressed=true]').count(), await page.locator('.piece.layer[aria-pressed=true]').count()], [2, 2]);
+    // Dragging one of them takes both along.
+    const was = (await saved()).layers.map((l) => l.at);
+    await page.mouse.move(x(3), l1y.y + 10); await page.mouse.down(); await page.mouse.move(x(3.5), l1y.y + 10, { steps: 3 }); await page.mouse.move(x(4.3), l1y.y + 10, { steps: 3 }); await page.mouse.up();
+    const is = (await saved()).layers.map((l) => l.at);
+    assert.ok(is.every((v, i) => Math.abs(v - was[i] - 1.3) < 0.15), `moved ${was} to ${is}`);
+    await snap('timeline-layers');
+    await page.keyboard.press('Delete');
+    assert.equal(await page.locator('.piece.layer').count(), 0);
+    // Everything goes but the last clip; an empty timeline is refused.
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Shift+Delete');
+    await until('refused', () => page.evaluate(() => document.body.textContent.includes('needs at least one clip')));
+    assert.ok(await page.locator('.piece.clip').count() > 0);
+    // It opens again as it was left.
+    const before = await count();
+    await saved();
+    await page.click('[aria-label="Back to library"]');
+    await page.click('[aria-label="Open Take"]');
+    await page.waitForSelector('.clip');
+    assert.equal(await count(), before);
+    step('layer order, several at once, reopened');
+    // The buttons still fit when the window is as small as it gets.
+    await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith('index.html')); w.setSize(...w.getMinimumSize()); });
+    await wait(400);
+    await snap('timeline-small');
+    const bar = await page.evaluate(() => { const b = document.querySelector('.transport'); return [b.scrollWidth, b.clientWidth, innerWidth]; });
+    assert.ok(bar[0] <= bar[1], `the bar needs ${bar}`);
+  },
+
   async editor() {
     await Promise.all([
       run(['-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=60:d=6', '-f', 'lavfi', '-i', 'sine=440:d=6', '-f', 'lavfi', '-i', 'sine=2000:d=6', '-map', '0', '-map', '1', '-map', '2', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '60', '-pix_fmt', 'yuv420p', '-metadata:s:a:0', 'handler_name=PC audio', '-metadata:s:a:1', 'handler_name=Microphone', path.join(lib, 'Wide.mp4')]),
@@ -354,7 +517,7 @@ const parts = {
     for (const s of [2, 4]) { await page.mouse.click(ruler.x + s * px, ruler.y + 10); await page.keyboard.press('s'); }
     assert.equal(await page.locator('.clip').count(), 4);
     await page.locator('.clip').nth(1).click();
-    await page.keyboard.press('Delete');
+    await page.keyboard.press('Shift+Delete');
     assert.equal(await page.locator('.clip').count(), 3);
     await page.keyboard.press('Control+z');
     assert.equal(await page.locator('.clip').count(), 4);
@@ -531,7 +694,7 @@ const parts = {
     // Silence only the PC sound of the clip; the microphone stays.
     await page.locator('.wave').nth(0).click();
     await page.keyboard.press('Delete');
-    await page.waitForSelector('.wave.silent');
+    await until('sound deleted', async () => await page.locator('.wave').count() === 1);
     await page.click('text="Export" >> nth=-1');
     const [out] = await until('export', () => files(/^Edit.*mp4$/), 40000);
     const info = await probe(path.join(lib, out));

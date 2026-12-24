@@ -11,6 +11,7 @@ import { activeWindow, grabScreen } from './screenshot.js';
 import { listScreens } from './screens.js';
 import { createHandler } from './serve.js';
 import { bringOver, checkSetting, defaultFolder, loadSettings, PORTABLE_DATA, saveSettings } from './settings.js';
+import { has } from '../shared/timeline.js';
 import { CLEAN, isCleaned, isSilent, indicatorSpots, joinScreens, NOTICE, spanOf, totalLength } from '../shared/geometry.js';
 
 const dataFolder = process.env.CUBAKOSC_DATA ?? PORTABLE_DATA;
@@ -445,8 +446,10 @@ async function exportVideo({ edit, output, stills = [] }) {
     for (const c of edit.clips) {
       const crop = edit.crops[c.name];
       if (![crop.x, crop.y, crop.w, crop.h].every(Number.isFinite)) throw new Error('The crop is not valid.');
-      const clip = await cleanClip(c), len = clip.end - clip.start;
-      clips.push({ ...clip, crop, audio: { pc: cleanSound(c.audio?.pc, len), mic: cleanSound(c.audio?.mic, len) } });
+      const clip = c.gap ? { file: library.file(c.name), info: await library.info(c.name), start: 0, end: within(c.end, 0.001, 1e6, 1) } : await cleanClip(c), len = clip.end - clip.start;
+      // A part that was deleted from the timeline is black or silent.
+      const part = (t) => ({ ...cleanSound(c.audio?.[t], len), ...(has(c, t) ? {} : { muted: true }) });
+      clips.push({ ...clip, crop, hidden: !has(c, 'video'), audio: { pc: part('pc'), mic: part('mic') } });
     }
     for (const l of edit.layers ?? []) {
       const clip = await cleanClip(l);

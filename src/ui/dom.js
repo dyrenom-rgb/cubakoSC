@@ -96,6 +96,44 @@ export function notify(message, action) {
 /** Runs a request and shows its error in plain words. Resolves to undefined on failure. */
 export const attempt = (promise) => promise.catch((e) => { notify(e.message); });
 
+/**
+ * Drags a frame over `host`, which scrolls and is positioned. `found` gets every one of `elements` it touches, each time that changes;
+ * it is called with null when Esc gives up. Without a drag, `click` runs instead.
+ */
+export function selectFrame(host, e, elements, found, click) {
+  const at = (x, y) => { const b = host.getBoundingClientRect(); return [x - b.left + host.scrollLeft, y - b.top + host.scrollTop]; };
+  const [x0, y0] = at(e.clientX, e.clientY), room = [host.scrollWidth, host.scrollHeight], box = h('div.select-frame');
+  const places = elements.map((el) => { const b = el.getBoundingClientRect(), [x, y] = at(b.left, b.top); return [el, x, y, x + b.width, y + b.height]; });
+  let last = null, before = '', timer;
+  const show = () => {
+    const b = host.getBoundingClientRect(), speed = (v, lo, hi) => (v < lo + 16 ? Math.max(-24, (v - lo - 16) / 3) : v > hi - 16 ? Math.min(24, (v - hi + 16) / 3) : 0);
+    host.scrollLeft += speed(last.clientX, b.left, b.right);
+    host.scrollTop += speed(last.clientY, b.top, b.bottom);
+    const [mx, my] = at(last.clientX, last.clientY), x = Math.max(0, Math.min(room[0], mx)), y = Math.max(0, Math.min(room[1], my));
+    const l = Math.min(x, x0), r = Math.max(x, x0), t = Math.min(y, y0), d = Math.max(y, y0);
+    if (!box.isConnected) host.append(box);
+    Object.assign(box.style, { left: `${l}px`, top: `${t}px`, width: `${r - l}px`, height: `${d - t}px` });
+    const inside = places.flatMap(([el, a, c, f, g], i) => (a < r && f > l && c < d && g > t ? [i] : [])), now = inside.join();
+    if (now !== before) { before = now; found(inside.map((i) => places[i][0])); }
+  };
+  const over = () => {
+    host.onpointermove = host.onpointerup = host.onpointercancel = null;
+    removeEventListener('keydown', esc, true);
+    clearInterval(timer);
+    box.remove();
+  };
+  const esc = (k) => { if (k.key !== 'Escape' || !last) return; k.preventDefault(); k.stopPropagation(); over(); found(null); };
+  addEventListener('keydown', esc, true);
+  host.setPointerCapture(e.pointerId);
+  host.onpointermove = (m) => {
+    if (!last && Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 5) return;
+    if (!last) { found([]); timer = setInterval(show, 30); } // the timer scrolls on while the pointer rests at an edge
+    last = m;
+    show();
+  };
+  host.onpointerup = host.onpointercancel = () => { const moved = !!last; over(); if (!moved) click(); };
+}
+
 export function dialog(title, body, buttons) {
   const d = h('dialog', {}, h('h2', {}, title), body, h('div.actions', {}, buttons));
   d.addEventListener('close', () => d.remove());

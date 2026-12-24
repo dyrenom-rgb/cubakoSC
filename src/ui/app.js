@@ -1,4 +1,4 @@
-import { NAME, ask, attempt, clock, dialog, h, icon, mediaUrl, notify, on, openMenu, toggle, wordButton } from './dom.js';
+import { NAME, ask, attempt, clock, dialog, h, icon, mediaUrl, notify, on, openMenu, selectFrame, toggle, wordButton } from './dom.js';
 import { ACTIONS, comboOf, GROUPS, keyOf, TAKEN } from '../shared/shortcuts.js';
 import { pickMedia } from './clip-picker.js';
 import { openGuide } from './guide.js';
@@ -236,6 +236,13 @@ function pickTo(name) {
   showPicked();
 }
 function pickAll() { for (const c of cards()) picked.add(c.dataset.name); showPicked(); }
+/** A frame dragged from any empty place selects every file it touches. With Ctrl or Shift it adds to what was selected. */
+grid.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || e.target.closest('.item, button, a') || e.offsetX > e.target.clientWidth && e.target === grid) return; // not on the scroll bar
+  const before = [...picked], adding = e.ctrlKey || e.shiftKey, choose = (names) => { picked.clear(); for (const n of names) picked.add(n); from = names.at(-1) ?? null; showPicked(); };
+  document.activeElement?.blur();
+  selectFrame(grid, e, cards(), (hit) => choose(hit ? [...(adding ? before : []), ...hit.map((c) => c.dataset.name)] : before), () => { if (!adding) unpick(); });
+});
 function unpick() { picked.clear(); from = null; showPicked(); }
 
 const countOf = (n) => (n === 1 ? '1 item' : `${n} items`);

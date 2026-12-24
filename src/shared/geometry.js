@@ -157,7 +157,7 @@ export const safeZone = (width, height) => (height > width * 1.3 ? { left: 0.06,
 export const MIN_CLIP = 0.1;
 export const SOUND = Object.freeze({ volume: 1, fadeIn: 0, fadeOut: 0 });
 /** Ways to take out background noise. */
-export const CLEAN = { off: 'Off', light: 'Light', medium: 'Medium', strong: 'Strong' };
+export const CLEAN = { off: 'Off', light: 'Light', medium: 'Medium', strong: 'Strong', voice: 'Voice only' };
 export const isCleaned = (sound) => (!!sound.clean && sound.clean !== 'off') || !!sound.enhance;
 export const isSilent = (sound) => !!sound.muted || !sound.volume;
 export const clipLength = (c) => c.end - c.start;

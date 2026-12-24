@@ -28,6 +28,7 @@ const VALID = {
   exportTo: (v) => v === 'library' || v === 'ask' || (typeof v === 'string' && path.isAbsolute(v)),
   guides: (v) => v && ['grid', 'safe', 'centre', 'snap'].every((k) => typeof v[k] === 'boolean'),
   gpuVideo: (v) => typeof v === 'boolean',
+  ripple: (v) => typeof v === 'boolean',
   saveShots: (v) => typeof v === 'boolean',
   dragMove: (v) => typeof v === 'boolean',
   swatches: (v) => Array.isArray(v) && v.length <= 12 && v.every((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/.test(c)),
@@ -69,6 +70,7 @@ export function loadSettings() {
     shotFolder: null, // null: "Screenshots" inside the folder above
     exportTo: 'library', // or 'ask', or a folder
     guides: { grid: false, safe: false, centre: false, snap: true },
+    ripple: true, // trimming a picture closes the gap it leaves
     gpuVideo: true, // off: the processor plays videos, from the next start
     dragMove: false, // on: files dragged into a folder leave the library
     saveShots: true, // off: screenshots are only copied

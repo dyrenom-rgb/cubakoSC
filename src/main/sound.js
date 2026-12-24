@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { BOTH_SIDES, FFMPEG, run } from './ffmpeg.js';
+import { BOTH_SIDES, FFMPEG, run, shipped } from './ffmpeg.js';
 
 // Cleans one sound track of a file: takes out steady background noise, and makes a voice clear and evenly loud.
 // The result starts at the file's own zero and stays in step with it, so it can stand in for the track anywhere.
@@ -44,10 +44,21 @@ export function quietest(list) {
 /** How loud the louder parts are, in dB. */
 export const loudest = (list) => { const s = list.filter((v) => v > -70).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length * 0.9)] : null; };
 
+/** RNNoise: a small neural network that knows what a voice sounds like. FFmpeg runs it; the file holds only its numbers. */
+const VOICE = shipped('voice.rnnn', '../../build/voice.rnnn');
+/** A path inside a filter: escaped once for the option and once for the graph. */
+export const inFilter = (file) => file.replaceAll('\\', '/').replace(/[:']/g, '\\$&').replace(/[\\'[\],;]/g, '\\$&');
+
 export async function cleanArgs(file, index, { clean, enhance, mono }) {
   const list = await levels(file, index), quiet = quietest(list), loud = loudest(list), chains = [];
   let from = `[0:a:${index}]${mono ? `${BOTH_SIDES},` : ''}aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo`;
-  if (clean !== 'off' && quiet && loud !== null) {
+  if (clean === 'voice') {
+    // Twice, as the second pass finds what the first one left. Each gives its sound back 479 samples late, which is cut off again.
+    // The cut can leave a first chunk of 2 samples, which FLAC refuses, so the chunks are made anew.
+    const rnn = `arnndn=m=${inFilter(VOICE)}`;
+    chains.push(`${from},highpass=f=60,apad=pad_dur=0.1,${rnn},${rnn},atrim=start_sample=958,asetpts=PTS-STARTPTS,asetnsamples=4096:p=0[c]`);
+    from = '[c]anull';
+  } else if (clean !== 'off' && quiet && loud !== null) {
     // 6 dB of room takes out all of the noise in the pauses; more starts to eat consonants.
     const floor = within(quiet.level + 6, -80, -20), afftdn = `afftdn=nr=${REDUCE[clean]}:nf=${floor.toFixed(1)}`;
     // The filter gives its sound back 1200 samples late, which is cut off again.

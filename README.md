@@ -77,15 +77,16 @@ Click the notice, or open the video from the Library. Cut out the dull parts, ad
 ### Drag it anywhere
 
 Drag a video or picture out of the Library and drop it into Discord, a website, a folder or another program. They get a
-copy, and your original stays where it is.
+copy, and your original stays where it is. Drag a frame around several files to take them all.
 
 ![Dragging a video from the library into a chat](docs/images/drag.gif)
 
 ## More you can do
 
 **Videos**
+- Cut picture, desktop sound and microphone separately. Delete one and the others stay, or ripple delete and trim to close the gap.
 - Join and reorder clips, and lay video, pictures, sound and text on top of each other.
-- Mute or fade any piece of sound, remove background noise and make a voice clearer.
+- Mute or fade any piece of sound, remove background noise, keep only the voice and make it clearer.
 - Crop to 16:9, 9:16, 1:1 and more, with guides that show where phone apps cover the picture.
 - Export an MP4, a GIF or a single frame.
 

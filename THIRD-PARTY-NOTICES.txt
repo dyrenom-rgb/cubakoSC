@@ -6,6 +6,10 @@ FFmpeg 9.0.2
   License: GNU General Public License, version 3. Full text: FFMPEG-LICENSE.txt
   Where to get its source code: FFMPEG-SOURCE.txt
 
+RNNoise model "somnolent-hogwash"
+  The trained numbers behind Voice only (voice.rnnn), by Gregor Richards. FFmpeg runs them.
+  From https://github.com/GregorR/rnnoise-models, whose author holds that they are not subject to copyright.
+
 Electron
   Shows the windows. License: MIT. Full text: LICENSE.electron.txt, beside cubakoSC.exe
   Electron contains Chromium and Node.js. Their licenses: LICENSES.chromium.html, beside cubakoSC.exe

@@ -36,6 +36,10 @@
         "to": "FFMPEG-LICENSE.txt"
       },
       {
+        "from": "build/voice.rnnn",
+        "to": "voice.rnnn"
+      },
+      {
         "from": "build/FFMPEG-SOURCE.txt",
         "to": "FFMPEG-SOURCE.txt"
       },

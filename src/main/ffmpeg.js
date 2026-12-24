@@ -5,10 +5,9 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { isSilent, clipLength, contain, cropPixels, even, layerRect, motionLength, outputLayout, RATIOS, RISE, startOf, totalLength } from '../shared/geometry.js';
 
-export const FFMPEG = [
-  process.resourcesPath && path.join(process.resourcesPath, 'ffmpeg.exe'),
-  path.join(import.meta.dirname, '../../vendor/ffmpeg.exe'),
-].find((p) => p && existsSync(p)) ?? 'ffmpeg';
+/** A file that comes with the app: beside it once installed, in the project while it is being built. */
+export const shipped = (name, own) => [process.resourcesPath && path.join(process.resourcesPath, name), path.join(import.meta.dirname, own)].find((p) => p && existsSync(p));
+export const FFMPEG = shipped('ffmpeg.exe', '../../vendor/ffmpeg.exe') ?? 'ffmpeg';
 
 /** Runs ffmpeg to completion. `input` is a list of Buffers fed to stdin. */
 export function run(args, { input, onProgress, signal, allowFail } = {}) {
@@ -154,7 +153,7 @@ const n = (x) => x.toFixed(4);
 const picture = ({ info }, w, h) => `scale=${w}:${h}:flags=lanczos:in_color_matrix=${info.matrix}:out_color_matrix=bt709:out_range=tv,format=yuv420p`;
 
 /**
- * clips: [{ file, info, start, end, crop, audio: { pc, mic } }], played in order
+ * clips: [{ file, info, start, end, crop, hidden, audio: { pc, mic } }], played in order; a hidden one is black
  * layers: [{ file, info, start, end, at, x, y, w, audio }], videos on top, lowest first
  * `cleaned` on any of these holds files that stand in for its sound tracks, by track number
  * audios: [{ file, info, start, end, at, audio }], sound laid under everything
@@ -186,14 +185,15 @@ export function exportArgs({ clips, layers = [], audios = [], stills = [], edit,
   };
 
   clips.forEach((c, i) => {
-    const input = cut(c), len = clipLength(c), at = startOf(clips, i);
+    const len = clipLength(c), at = startOf(clips, i), heard = c.info.tracks.map((t, k) => [t, k]).filter(([t]) => edit.sound[t] && !isSilent(c.audio[t]));
+    const input = c.hidden && !heard.length ? null : cut(c);
     const p = cropPixels({ srcW: c.info.width, srcH: c.info.height, crop: c.crop });
     const box = contain(p.cw, p.ch, width, height);
-    chains.push(`[${input}:v:0]setpts=PTS-STARTPTS,crop=${p.cw}:${p.ch}:${p.cx}:${p.cy},${picture(c, box.w, box.h)},`
+    if (c.hidden) chains.push(`color=c=black:s=${width}x${height}:r=${fps}:d=${n(len)},setsar=1,format=yuv420p,settb=1/${fps}[v${i}]`);
+    else chains.push(`[${input}:v:0]setpts=PTS-STARTPTS,crop=${p.cw}:${p.ch}:${p.cx}:${p.cy},${picture(c, box.w, box.h)},`
       + `pad=${width}:${height}:${Math.floor(box.x)}:${Math.floor(box.y)}:black,setsar=1,fps=${fps},`
       + `tpad=stop_mode=clone:stop_duration=1,trim=duration=${n(len)},setpts=PTS-STARTPTS,settb=1/${fps}[v${i}]`);
-    c.info.tracks.forEach((t, k) => edit.sound[t] && !isSilent(c.audio[t]) && sound(track(c, input, k), at, len,
-      [{ volume: edit.volume[t] }, c.audio[t]]));
+    for (const [t, k] of heard) sound(track(c, input, k), at, len, [{ volume: edit.volume[t] }, c.audio[t]]);
   });
   let video = '[v0]';
   if (clips.length > 1) {

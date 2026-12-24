@@ -150,7 +150,7 @@ export class Library {
 
   /** The timelines, other than those of `names` themselves, that play any of these files. */
   async usedIn(names) {
-    return (await this.edits()).filter((e) => !names.includes(e.name) && pieces(e.edit).some((c) => names.includes(c.name))).map((e) => e.name);
+    return (await this.edits()).filter((e) => !names.includes(e.name) && pieces(e.edit).some((c) => !c.gap && names.includes(c.name))).map((e) => e.name);
   }
 
   /** Every saved timeline whose video or project still exists, newest first. */
