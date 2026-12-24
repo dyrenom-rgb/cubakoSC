@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org). While the first number is 0, anything may still change.
 
+## Not released yet
+
+- The picture editor has one button to copy the edited picture or drag it into another program, and one to save it as PNG or JPG.
+- The library shows pictures the way you edited them. The original files stay as they were.
+- The pointer in a snip is large and white with a black edge, and the screen behind it is darker.
+
 ## 0.2.0
 
 - Sound in recordings holds together when the PC is busy. It waits in a queue instead of being replaced by silence. Holes in older recordings cannot be repaired.

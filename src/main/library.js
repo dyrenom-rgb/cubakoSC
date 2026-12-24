@@ -14,6 +14,8 @@ const kindOf = (name) => KINDS[path.extname(name).toLowerCase()];
 const pieces = (edit) => [...edit.clips, ...(edit.layers ?? []), ...(edit.audios ?? [])];
 export const VIDEO_EXTENSIONS = ['mp4', 'mov', 'webm'], AUDIO_EXTENSIONS = ['mp3', 'wav', 'm4a', 'ogg', 'opus', 'flac'];
 const EDIT_FILE = (name) => path.join(app.getPath('userData'), 'edits', `${name}.json`);
+/** A small picture of how an edited picture looks now, for its thumbnail. */
+const LOOK_FILE = (name) => path.join(app.getPath('userData'), 'edits', `${name}.look.jpg`);
 
 /** Does `work` for each name in turn. One that fails does not stop the rest. */
 export async function eachOf(names, work) {
@@ -83,7 +85,8 @@ export class Library {
     const items = await Promise.all([...names].map(async (name) => {
       const kind = kindOf(name);
       const s = kind && await fs.stat(this.file(name)).catch(() => null);
-      return s?.isFile() ? { name, kind, size: s.size, modified: s.mtimeMs } : null;
+      const look = kind === 'image' ? (await fs.stat(LOOK_FILE(name)).catch(() => null))?.mtimeMs : undefined;
+      return s?.isFile() ? { name, kind, size: s.size, modified: s.mtimeMs, look } : null;
     }));
     return items.filter(Boolean).sort((a, b) => b.modified - a.modified);
   }
@@ -110,13 +113,13 @@ export class Library {
       if (edit.crops[name]) { edit.crops[next] = edit.crops[name]; delete edit.crops[name]; }
       await fs.writeFile(file, JSON.stringify(edit));
     }
-    if (existsSync(EDIT_FILE(name))) await fs.rename(EDIT_FILE(name), EDIT_FILE(next));
+    for (const kept of [EDIT_FILE, LOOK_FILE]) if (existsSync(kept(name))) await fs.rename(kept(name), kept(next));
     return next;
   }
 
   async trash(name) {
     await shell.trashItem(this.file(name));
-    await fs.rm(EDIT_FILE(name), { force: true });
+    for (const kept of [EDIT_FILE, LOOK_FILE]) await fs.rm(kept(name), { force: true });
   }
 
   /** One name for several files, numbered from the oldest. Numbers that are in use are skipped. */
@@ -169,10 +172,13 @@ export class Library {
   async loadEdit(name) {
     try { return JSON.parse(await fs.readFile(this.editFile(name), 'utf8')); } catch { return null; }
   }
-  async saveEdit(name, edit) {
+  /** `look` is a JPEG of an edited picture, or null when it looks like the original again. */
+  async saveEdit(name, edit, look) {
     const file = this.editFile(name);
-    await fs.writeFile(`${file}.part`, JSON.stringify(edit));
-    await fs.rename(`${file}.part`, file);
+    const write = async (to, data) => { await fs.writeFile(`${to}.part`, data); await fs.rename(`${to}.part`, to); };
+    await write(file, JSON.stringify(edit));
+    if (look) await write(LOOK_FILE(name), Buffer.from(look));
+    else if (look === null) await fs.rm(LOOK_FILE(name), { force: true });
   }
   /** Keeps a timeline as a project file of its own, which later changes to the first one do not touch. */
   async saveProject(base, edit) {
@@ -218,6 +224,7 @@ export class Library {
   }
   async thumb(name) {
     if (/\.(cubakosc|screenit)$/i.test(name)) return this.thumb((await this.loadEdit(name)).clips[0].name);
+    if (kindOf(name) === 'image' && existsSync(this.file(name)) && existsSync(LOOK_FILE(name))) return LOOK_FILE(name);
     if (kindOf(name) === 'audio') {
       return this.derived(name, 'thumb', '.jpg', (f) => ['-i', f, '-filter_complex', '[0:a:0]aformat=channel_layouts=mono,showwavespic=s=480x110:colors=0xe9efec:scale=sqrt[w];color=c=0x2b2b2b:s=480x270[b];[b][w]overlay=0:80,scale=out_range=full,format=yuvj420p', '-frames:v', '1', '-q:v', '4']);
     }

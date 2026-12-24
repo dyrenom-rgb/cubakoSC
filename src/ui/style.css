@@ -179,6 +179,15 @@ aside .choices button { flex: 1 1 auto; padding: 0 5px; }
 .preview { position: absolute; left: 50%; top: 0; transform: translateX(-50%); }
 .dims { color: var(--soft); }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+/* The two ways out of the picture editor: to another program, or to a file. */
+.out { display: flex; flex-wrap: wrap; gap: 8px; }
+.out button { height: 40px; padding: 0 8px; }
+.out > * { flex: 1 1 auto; gap: 4px; }
+.split { display: flex; gap: 0; }
+.split button { flex: 1; }
+.split select { width: 30px; height: 40px; padding: 0; margin-left: 1px; color: transparent; background-color: var(--ink); border-color: var(--ink);
+  background-image: linear-gradient(45deg, transparent 50%, var(--body) 50%), linear-gradient(-45deg, transparent 50%, var(--body) 50%); background-position: right 14px center, right 9px center; }
+.split select:hover:not(:disabled) { background-color: light-dark(#3a3a3a, #fff); }
 .tool-list { display: grid; grid-template-columns: repeat(3, 1fr); padding: 0 1px 1px 0; }
 .tool-list button { height: 58px; margin: 0 -1px -1px 0; flex-direction: column; gap: 5px; font-size: 11px; }
 .tool-list button:hover { z-index: 1; }
@@ -315,10 +324,11 @@ dialog form input { width: 100%; }
 .notice button { background: none; border-color: currentColor; }
 .notice button:hover:not(:disabled) { background: var(--body); color: var(--ink); }
 
-.overlay { display: block; background: #000; cursor: crosshair; }
+/* The Windows crosshair is a thin line that vanishes on grey. This one is white with a black edge, and 32 px is the most a browser shows right up to the screen edge. */
+.overlay { display: block; background: #000; cursor: url(snip-cursor.svg) 16 16, crosshair; }
 .shot { position: absolute; inset: 0; width: 100%; height: 100%; }
-.sheet { position: absolute; inset: 0; background: #0e0e0e; opacity: .5; transform-origin: 0 0; will-change: transform; pointer-events: none; }
-.overlay .crop { box-shadow: none; will-change: left, top, width, height; }
+.sheet { position: absolute; inset: 0; background: #0e0e0e; opacity: .6; transform-origin: 0 0; will-change: transform; pointer-events: none; }
+.overlay .crop { box-shadow: none; cursor: inherit; will-change: left, top, width, height; }
 .snip-top { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 8px; background: var(--body); border: 1px solid var(--line); cursor: default; }
 .hint { padding: 0 8px; }
 

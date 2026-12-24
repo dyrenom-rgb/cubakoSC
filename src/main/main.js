@@ -64,6 +64,27 @@ function dragOut(sender, names, picture) {
   sender.startDrag({ files, icon: icon.isEmpty() ? nativeImage.createFromPath(ICON) : icon });
 }
 
+/** An edited picture, written down so Windows can drag it as a file. The receiver may read it late, so it stays until the next start. */
+const DRAGGED = path.join(app.getPath('userData'), 'dragged');
+let held = null;
+async function holdImage({ bytes, ext, from }) {
+  const unused = held;
+  held = null;
+  if (unused) await fs.rm(path.dirname(unused), { recursive: true, force: true });
+  await fs.mkdir(DRAGGED, { recursive: true });
+  const file = path.join(await fs.mkdtemp(path.join(DRAGGED, 'x')), `${path.parse(library.file(from)).name} edited${ext === 'jpg' ? '.jpg' : '.png'}`);
+  await fs.writeFile(file, Buffer.from(bytes));
+  held = file;
+}
+function dragHeld(picture) {
+  if (!held) return;
+  const file = held;
+  held = null;
+  mainWin.webContents.startDrag({ file, icon: nativeImage.createFromDataURL(picture) });
+  // The release happened in another program. Without word of it the button stays pressed.
+  mainWin.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', x: 0, y: 0, clickCount: 1 });
+}
+
 const GetCurrentThreadId = koffi.load('kernel32.dll').func('uint32_t __stdcall GetCurrentThreadId()');
 let moving = null;
 function moveOut(files) {
@@ -564,7 +585,7 @@ const requests = {
   },
   recentEdits: async () => (await library.edits()).slice(0, 8).map(({ name, modified }) => ({ name, modified })),
   loadEdit: (name) => library.loadEdit(name),
-  saveEdit: ({ name, edit }) => library.saveEdit(name, edit),
+  saveEdit: ({ name, edit, look }) => library.saveEdit(name, edit, look),
   exportVideo,
   cancelExport: () => exporting?.abort(),
   saveImage: async ({ bytes, ext, frame, from }) => {
@@ -575,6 +596,8 @@ const requests = {
     return made;
   },
   copyImage: (bytes) => copyPng(Buffer.from(bytes)),
+  holdImage,
+  dragHeld,
 };
 
 // ---- start ----
@@ -599,6 +622,7 @@ else {
 function start() {
   Menu.setApplicationMenu(null);
   settings = loadSettings();
+  fs.rm(DRAGGED, { recursive: true, force: true }).catch(complain);
   nativeTheme.themeSource = settings.theme;
   try { useFolder(settings.folder); } catch (e) {
     // For example a library on a drive that is not plugged in.

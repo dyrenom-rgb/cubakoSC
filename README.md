@@ -94,6 +94,8 @@ copy, and your original stays where it is. Drag a frame around several files to 
 
 **Pictures**
 - Add arrows, boxes, text and blur, and crop. Everything can be moved, scaled, turned and recoloured afterwards.
+- Drag the finished picture straight into a chat, a folder or a web page, or click to copy it.
+- The library shows your pictures the way you edited them. The originals stay as they were.
 
 ![The picture editor, with an arrow, a box and text](docs/images/picture-editor.png)
 

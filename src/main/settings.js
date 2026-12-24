@@ -26,6 +26,7 @@ const VALID = {
   theme: (v) => ['light', 'dark', 'system'].includes(v),
   startWithWindows: (v) => typeof v === 'boolean',
   exportTo: (v) => v === 'library' || v === 'ask' || (typeof v === 'string' && path.isAbsolute(v)),
+  imageType: (v) => v === 'png' || v === 'jpg',
   guides: (v) => v && ['grid', 'safe', 'centre', 'snap'].every((k) => typeof v[k] === 'boolean'),
   gpuVideo: (v) => typeof v === 'boolean',
   ripple: (v) => typeof v === 'boolean',
@@ -69,6 +70,7 @@ export function loadSettings() {
     folder: defaultFolder(),
     shotFolder: null, // null: "Screenshots" inside the folder above
     exportTo: 'library', // or 'ask', or a folder
+    imageType: 'png', // what edited pictures are saved and dragged out as
     guides: { grid: false, safe: false, centre: false, snap: true },
     ripple: true, // trimming a picture closes the gap it leaves
     gpuVideo: true, // off: the processor plays videos, from the next start

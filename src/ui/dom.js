@@ -20,7 +20,7 @@ const ICONS = {
   snip: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M12 9v6M9 12h6', settings: 'M4 7h9M19 7h1M13 4h5v6h-5zM4 17h1M11 17h9M6 14h5v6H6z',
   replay: 'M5 4v5h5M5.5 9a8 8 0 1 1-1 6M12 8v5l3 2',
   back: 'M20 12H5M11 6l-6 6 6 6', play: 'M8 5v14l11-7z', pause: 'M8 5v14M16 5v14',
-  crop: 'M7 3v14h14M3 7h14v14', move: 'M6 4l12 8-6 1-3 6z', arrow: 'M5 19L19 5M10 5h9v9',
+  grip: 'M9 5v.01M15 5v.01M9 12v.01M15 12v.01M9 19v.01M15 19v.01', crop: 'M7 3v14h14M3 7h14v14', move: 'M6 4l12 8-6 1-3 6z', arrow: 'M5 19L19 5M10 5h9v9',
   box: 'M4 6h16v12H4z', text: 'M6 6h12M12 6v13', blur: 'M5 5h4v4H5zM15 5h4v4h-4zM10 10h4v4h-4zM5 15h4v4H5zM15 15h4v4h-4z',
 };
 export function icon(name) {
@@ -198,4 +198,22 @@ export function fitStage(area, stage, size) {
     h('button.reset', { title: 'Show everything (Ctrl + 0)', onclick: () => zoomTo(1) }, 'Fit')));
   new ResizeObserver(fit).observe(area);
   return fit;
+}
+
+/** What follows the pointer: the picture, and how many files when there are several. */
+export function dragPicture(img, count = 1) {
+  const canvas = h('canvas', { width: 128, height: 72 }), c = canvas.getContext('2d');
+  const iw = img.naturalWidth ?? img.width, ih = img.naturalHeight ?? img.height, k = Math.min(128 / iw, 72 / ih), w = iw * k, t = ih * k;
+  c.fillStyle = '#242424';
+  c.fillRect(0, 0, 128, 72);
+  if (iw) c.drawImage(img, (128 - w) / 2, (72 - t) / 2, w, t);
+  if (count > 1) {
+    c.font = '700 15px Arial';
+    const wide = c.measureText(count).width + 14;
+    c.fillStyle = '#161616';
+    c.fillRect(0, 0, wide, 24);
+    c.fillStyle = '#ececea';
+    c.fillText(count, 7, 17);
+  }
+  return canvas.toDataURL();
 }

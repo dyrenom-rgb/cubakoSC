@@ -1,4 +1,4 @@
-import { ask, attempt, choices, fitStage, h, icon, iconButton, mediaUrl, notify, wordButton } from './dom.js';
+import { ask, attempt, choices, dragPicture, fitStage, h, icon, iconButton, mediaUrl, notify, wordButton } from './dom.js';
 import { exported, saveTo } from './save-to.js';
 import { actionFor, comboOf, keyOf } from '../shared/shortcuts.js';
 import { colorPick } from './color.js';
@@ -20,7 +20,7 @@ export async function openImageEditor(host, name, { back, settings, set }) {
   const sizes = { text: 2, shape: 2 }; // letters need another thickness than lines do
   const sizeKey = () => ((item()?.type ?? tool) === 'text' ? 'text' : 'shape');
   // Shapes, text and crop are kept beside the picture, which itself never changes.
-  const kept = (await ask('loadEdit', name))?.picture;
+  const before = await ask('loadEdit', name), kept = before?.picture;
   if (kept) doc = { ...doc, ...kept };
 
   const canvas = h('canvas', { width: W, height: H });
@@ -34,11 +34,14 @@ export async function openImageEditor(host, name, { back, settings, set }) {
   function commit() { undo.push(saved); redo = []; saved = structuredClone(doc); later(); draw(); }
   let timer, touched = false;
   const status = h('output.saved', { title: 'Changes are kept as you work. The picture itself is never changed.' }, 'Saved');
-  async function store() {
+  let writing = Promise.resolve(true); // whoever leaves waits for the last write, thumbnail included
+  function store() {
     clearTimeout(timer);
-    if (!touched) return true;
-    touched = false;
-    try { await ask('saveEdit', { name, edit: { picture: doc } }); } catch (e) { touched = true; status.textContent = 'Not saved'; notify(`Your changes could not be saved. ${e.message}`); return false; }
+    if (touched) { touched = false; writing = writing.then(write); }
+    return writing;
+  }
+  async function write() {
+    try { const look = await small(); await ask('saveEdit', { name, edit: { picture: doc, look: !!look }, look }); } catch (e) { touched = true; status.textContent = 'Not saved'; notify(`Your changes could not be saved. ${e.message}`); return false; }
     if (!touched) status.textContent = 'Saved';
     return true;
   }
@@ -201,7 +204,8 @@ export async function openImageEditor(host, name, { back, settings, set }) {
     input.focus();
   }
 
-  async function output(type) {
+  /** The picture as it looks now, in full size. */
+  function finished(type) {
     const flat = new OffscreenCanvas(W, H);
     render(flat.getContext('2d'));
     const o = layout(), out = new OffscreenCanvas(o.width, o.height), c = out.getContext('2d');
@@ -209,13 +213,49 @@ export async function openImageEditor(host, name, { back, settings, set }) {
     if (b.w < o.width || b.h < o.height || type === 'image/jpeg') { c.fillStyle = '#000'; c.fillRect(0, 0, o.width, o.height); }
     c.imageSmoothingQuality = 'high';
     c.drawImage(flat, o.cx, o.cy, o.cw, o.ch, b.x, b.y, b.w, b.h);
-    return (await out.convertToBlob({ type, quality: 0.93 })).arrayBuffer();
+    return out;
   }
-  const save = (ext) => attempt((async () => {
-    const made = await ask('saveImage', { bytes: await output(ext === 'jpg' ? 'image/jpeg' : 'image/png'), ext, from: name });
+  const encode = async (canvas, type, quality) => (await canvas.convertToBlob({ type, quality })).arrayBuffer();
+  const output = (type) => encode(finished(type), type, 0.93);
+  /** For the thumbnail in the library; null when there is nothing to show but the original. */
+  async function small() {
+    if (!doc.items.length && doc.ratio === 'free' && Object.keys(FULL).every((k) => Math.abs(doc.crop[k] - FULL[k]) < 1e-6)) return null;
+    const full = finished('image/jpeg'), k = Math.min(1, 480 / full.width);
+    const out = new OffscreenCanvas(Math.round(full.width * k), Math.max(1, Math.round(full.height * k))), c = out.getContext('2d');
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(full, 0, 0, out.width, out.height);
+    return encode(out, 'image/jpeg', 0.85);
+  }
+  const mime = () => (settings().imageType === 'jpg' ? 'image/jpeg' : 'image/png');
+  const save = () => attempt((async () => {
+    const ext = settings().imageType, made = await ask('saveImage', { bytes: await output(mime()), ext, from: name });
     if (made) exported('Saved as', made);
   })());
   const copy = () => attempt((async () => { await ask('copyImage', await output('image/png')); notify('Copied. Paste it anywhere.'); })());
+
+  // One button: a click copies, a drag takes the picture out as a file. Writing that file starts with the press, so it is ready when the drag is.
+  let ready = null, pressed = false;
+  const outButton = h('button', { draggable: true, title: 'Click to copy. Or drag it into a folder, a chat or a web page.', onclick: copy,
+    onpointerdown: (e) => {
+      if (e.button !== 0) return;
+      pressed = true;
+      addEventListener('pointerup', () => { pressed = false; }, { once: true });
+      ready = (async () => {
+        const type = mime(), canvas = finished(type);
+        await ask('holdImage', { bytes: await encode(canvas, type, 0.93), ext: settings().imageType, from: name });
+        return dragPicture(canvas);
+      })();
+      ready.catch(() => {}); // told when a drag needs it
+    },
+    ondragstart: (e) => {
+      e.preventDefault(); // Windows takes over, with the real file
+      attempt(ready.then((picture) => { if (pressed) return ask('dragHeld', picture); }));
+    } }, icon('grip'), 'Copy or drag');
+  const saveButton = h('button.primary', { onclick: save });
+  const typePick = h('select', { 'aria-label': 'Picture format', title: 'Picture format', onchange: async () => { await set('imageType', typePick.value); showType(); } },
+    h('option', { value: 'png' }, 'PNG'), h('option', { value: 'jpg' }, 'JPG'));
+  const showType = () => { typePick.value = settings().imageType; saveButton.textContent = `Save as ${settings().imageType.toUpperCase()}`; };
+  showType();
 
   function reshape() {
     const r = RATIOS[doc.ratio];
@@ -267,8 +307,8 @@ export async function openImageEditor(host, name, { back, settings, set }) {
   const aside = h('aside', {}, h('div.options', {},
       h('h3', {}, 'Tools'), toolPick, colorChoice, sizeSlider, scaleSlider, angleSlider, shapeHint,
       h('h3', {}, 'Frame'), ratioPick, fitPick),
-    h('div.export', {}, h('div.row', {}, h('h3', {}, 'Export'), dims), h('label.row', {}, h('span', {}, 'Save to'), saveToPick), h('button.primary.wide', { onclick: () => save('png') }, 'Save as PNG'),
-      h('div.pair', {}, h('button', { onclick: () => save('jpg') }, 'Save as JPG'), h('button', { onclick: copy }, 'Copy'))));
+    h('div.export', {}, h('div.row', {}, h('h3', {}, 'Export'), dims), h('label.row', {}, h('span', {}, 'Save to'), saveToPick),
+      h('div.out', {}, outButton, h('div.split', {}, saveButton, typePick))));
   aside.append(resizable(aside, 'side'));
   host.append(h('div.editor-bar', {}, iconButton('back', 'Back to library', back), h('h1', {}, name.replace(/\.[^.]+$/, '')), h('span.grow'), status, undoButton, redoButton),
     h('div.editor-body', {}, area, aside));
@@ -290,5 +330,6 @@ export async function openImageEditor(host, name, { back, settings, set }) {
   addEventListener('keydown', keys);
   requestAnimationFrame(fit);
   pickTool('crop');
-  return { save: store, settings() { showKeys(); saveToPick.sync(); }, close: async () => { removeEventListener('keydown', keys); await store(); } };
+  if (kept && before.look === undefined) later(); // edited by an earlier version, which made no thumbnail
+  return { save: store, settings() { showKeys(); saveToPick.sync(); showType(); }, close: async () => { removeEventListener('keydown', keys); await store(); } };
 }

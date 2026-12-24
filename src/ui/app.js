@@ -1,4 +1,4 @@
-import { NAME, ask, attempt, clock, dialog, h, icon, mediaUrl, notify, on, openMenu, selectFrame, toggle, wordButton } from './dom.js';
+import { NAME, ask, attempt, clock, dialog, dragPicture, h, icon, mediaUrl, notify, on, openMenu, selectFrame, toggle, wordButton } from './dom.js';
 import { ACTIONS, comboOf, GROUPS, keyOf, TAKEN } from '../shared/shortcuts.js';
 import { pickMedia } from './clip-picker.js';
 import { openGuide } from './guide.js';
@@ -137,23 +137,6 @@ const dayName = (ms) => {
 };
 const bytes = (n) => (n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n > 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 
-/** What follows the pointer: the picture, and how many files when there are several. */
-function dragPicture(img, count) {
-  const canvas = h('canvas', { width: 128, height: 72 }), c = canvas.getContext('2d');
-  const k = Math.min(128 / img.naturalWidth, 72 / img.naturalHeight), w = img.naturalWidth * k, t = img.naturalHeight * k;
-  c.fillStyle = '#242424';
-  c.fillRect(0, 0, 128, 72);
-  if (img.naturalWidth) c.drawImage(img, (128 - w) / 2, (72 - t) / 2, w, t);
-  if (count > 1) {
-    c.font = '700 15px Arial';
-    const wide = c.measureText(count).width + 14;
-    c.fillStyle = '#161616';
-    c.fillRect(0, 0, wide, 24);
-    c.fillStyle = '#ececea';
-    c.fillText(count, 7, 17);
-  }
-  return canvas.toDataURL();
-}
 function card(item) {
   const length = h('span.length');
   if (item.kind === 'video' || item.kind === 'audio') ask('info', item.name).then((i) => { length.textContent = clock(i.duration); }, () => { length.textContent = 'Unreadable'; });
@@ -171,7 +154,7 @@ function card(item) {
     else open(item.name);
   };
   return h('article.item', { 'data-name': item.name, draggable: true, ondragstart: drag },
-    h('button.open', { onclick: click, 'aria-label': `Open ${base}` }, h('img', { loading: 'lazy', src: mediaUrl('thumb', item.name), alt: '', draggable: false }), length),
+    h('button.open', { onclick: click, 'aria-label': `Open ${base}` }, h('img', { loading: 'lazy', src: `${mediaUrl('thumb', item.name)}${item.look ? `?${item.look}` : ''}`, alt: '', draggable: false }), length),
     h('button.tick', { role: 'checkbox', 'aria-checked': 'false', 'aria-label': `Select ${base}`, title: 'Select', onclick: (e) => (e.shiftKey && from ? pickTo(item.name) : pick(item.name)) }),
     h('div.meta', {}, h('b', { title: item.name }, base),
       h('small', {}, `${new Date(item.modified).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}, ${bytes(item.size)}`),

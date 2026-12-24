@@ -146,6 +146,7 @@ const parts = {
     const drag = async (x0, y0, x1, y1) => { await overlay.mouse.move(x0, y0); await overlay.mouse.down(); await overlay.mouse.move((x0 + x1) / 2, (y0 + y1) / 2); await overlay.mouse.move(x1, y1); await overlay.mouse.up(); };
     await overlay.waitForSelector('.snip-top');
     await wait(300);
+    assert.match(await overlay.evaluate(() => getComputedStyle(document.querySelector('.crop-layer')).cursor), /snip-cursor\.svg.* 16 16/, 'a pointer that shows on any picture');
     const cover = await overlay.evaluate(() => [innerWidth * devicePixelRatio, innerHeight * devicePixelRatio]);
     assert.deepEqual(cover, await app.evaluate(({ screen }) => { const d = screen.getPrimaryDisplay(); return [d.size.width * d.scaleFactor, d.size.height * d.scaleFactor]; }), 'overlay covers the monitor');
     await overlay.screenshot({ path: path.join(shots, 'overlay.png') });
@@ -1085,10 +1086,36 @@ const parts = {
     assert.deepEqual([i.width, i.height], [900, 900]);
     await fs.copyFile(path.join(lib, 'Screenshots', out), path.join(shots, 'image-export.png'));
     await page.click('text="Fit with bars"');
-    await page.click('text="Copy"');
+    await page.click('text="Copy or drag"');
     await until('1600x1600 on the clipboard', async () => await pasted() === '1600x1600');
     await restoreClipboard();
     step('drew, cropped to 1:1, saved, copied with bars');
+
+    await page.selectOption('[aria-label="Picture format"]', 'jpg');
+    await page.click('text="Save as JPG"');
+    await until('saved JPG', () => shotFiles(/^Edit.*jpg$/));
+    await snap('image-export-buttons');
+
+    // The library shows the edit, at once after leaving, and the original again when everything is undone.
+    const card = () => page.evaluate(async () => { const i = document.querySelector('[data-name="Shot.png"] .open img'); i.loading = 'eager'; await i.decode(); return [i.naturalWidth, i.naturalHeight]; });
+    const leave = async () => { await page.click('[aria-label="Back to library"]'); await page.waitForSelector('[data-name="Shot.png"] .open img'); };
+    const before = await fs.stat(path.join(lib, 'Shot.png'));
+    await leave();
+    assert.deepEqual(await card(), [480, 480]);
+    await snap('image-thumbnail');
+    await page.click('[aria-label="Open Shot"]');
+    await page.waitForSelector('.tool-list');
+    await page.click('text="Crop to fill"');
+    await page.click('text="16:9"');
+    await leave();
+    assert.deepEqual(await card(), [480, 270]);
+    assert.equal(await ask('rename', { name: 'Shot.png', base: 'Shot two' }), 'Shot two.png');
+    assert.ok((await ask('list')).find((i) => i.name === 'Shot two.png').look, 'the look follows a rename');
+    await ask('rename', { name: 'Shot two.png', base: 'Shot' });
+    await ask('saveEdit', { name: 'Shot.png', edit: { picture: { items: [], crop: { x: 0, y: 0, w: 1, h: 1 }, ratio: 'free', fit: false } }, look: null });
+    assert.equal((await ask('list')).find((i) => i.name === 'Shot.png').look, undefined);
+    assert.equal((await fs.stat(path.join(lib, 'Shot.png'))).mtimeMs, before.mtimeMs, 'the original is untouched');
+    step('the thumbnail follows the edit and the original stays');
   },
   async tools() {
     await run(['-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=6', '-f', 'lavfi', '-i', 'sine=440:d=6', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-y', path.join(lib, 'Clip.mp4')]);
@@ -1510,10 +1537,10 @@ $f.Add_Shown({ [Console]::Out.WriteLine('ready') })
       return w.getContentBounds();
     });
     await wait(500);
-    const dragTo = async (name, x, y, hold = 600, again = 3) => {
+    const dragTo = async (name, x, y, hold = 600, again = 3, from = `[data-name="${name}"] .open`) => {
       let touched = false;
       await fs.rm(log, { force: true });
-      const b = await page.locator(`[data-name="${name}"] .open`).boundingBox();
+      const b = await page.locator(from).boundingBox();
       const sx = Math.round(content.x + b.x + b.width / 2), sy = Math.round(content.y + b.y + b.height / 2);
       try {
         move(sx, sy); await wait(100);
@@ -1521,7 +1548,7 @@ $f.Add_Shown({ [Console]::Out.WriteLine('ready') })
         for (let i = 1; i <= 25; i++) { move(Math.round(sx + (x - sx) * i / 25), Math.round(sy + (y - sy) * i / 25)); await wait(30); }
         for (const end = Date.now() + hold; Date.now() < end; await wait(15)) move(x, y); // whoever is at the PC may touch the mouse
       } finally { where(at); touched = at[0] !== x || at[1] !== y; button(4, 0, 0, 0, 0); await wait(400); move(was[0], was[1]); } // Windows drops where the pointer is a moment later
-      if (touched && again) await dragTo(name, x, y, hold, again - 1); // someone moved the mouse
+      if (touched && again) await dragTo(name, x, y, hold, again - 1, from); // someone moved the mouse
     };
     const dropped = async () => { const [effect, ...f] = (await until('dropped', () => fs.readFile(log, 'utf8').catch(() => ''))).split('|'); return { effect, files: f.map((p) => path.basename(p)).sort() }; };
     await app.evaluate(() => { globalThis.gap = 0; });
@@ -1531,6 +1558,30 @@ $f.Add_Shown({ [Console]::Out.WriteLine('ready') })
     assert.ok(!/Move/.test(one.effect), one.effect);
     step(`dragged one file into another program (${one.effect})`);
     assert.equal(await page.locator('.editor').count(), 0);
+
+    // The picture editor's button takes the edited picture out as a file, in the chosen format, and changes nothing here.
+    await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().endsWith('index.html')).restore(); });
+    await run(['-f', 'lavfi', '-i', 'testsrc2=s=1600x900', '-frames:v', '1', path.join(lib, 'Look.png')]);
+    await ask('saveEdit', { name: 'Look.png', edit: { picture: { items: [], crop: { x: 0, y: 0, w: 0.5, h: 0.5 }, ratio: 'free', fit: false } } });
+    await page.waitForSelector('[aria-label="Open Look"]');
+    await page.click('[aria-label="Open Look"]');
+    await page.waitForSelector('.out');
+    const had = (await ask('list')).length;
+    for (const type of ['png', 'jpg']) {
+      await page.selectOption('[aria-label="Picture format"]', type);
+      await dragTo('', 1300, 400, 600, 3, '.out > button');
+      const got = await dropped(), file = (await fs.readFile(log, 'utf8')).split('|')[1], size = await probe(file);
+      assert.deepEqual(got.files, [`Look edited.${type}`]);
+      assert.ok(!/Move/.test(got.effect), got.effect);
+      assert.deepEqual([size.width, size.height], [800, 450]);
+    }
+    assert.equal((await ask('list')).length, had, 'nothing was added to the library');
+    assert.equal(await page.evaluate(() => document.querySelector('.out > button').matches(':active')), false, 'the button is let go');
+    await snap('image-after-drag');
+    step('dragged the edited picture out of the editor as PNG and JPG');
+    await page.click('[aria-label="Back to library"]');
+    await fs.rm(path.join(lib, 'Look.png'));
+    await until('picture gone from the library', () => page.evaluate(() => !document.querySelector('[data-name="Look.png"]')));
 
     // A drag must not hold up a recording, however long it takes.
     await ask('record');
