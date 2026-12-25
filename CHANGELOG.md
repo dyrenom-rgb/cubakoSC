@@ -2,6 +2,16 @@
 
 Versions follow [Semantic Versioning](https://semver.org). While the first number is 0, anything may still change.
 
+## 0.4.0
+
+- Copy, cut and paste anything on the timeline: clips, sounds, video and audio layers, texts and annotations. It can be pasted in another video too.
+- Hold Alt and drag to make a copy, on the timeline and on the picture. To move without snapping, now hold Ctrl.
+- Texts and annotations can be split, and annotations can be more than one layer.
+- Outline, shadow and background each have a switch.
+- Search the font list by typing. The font you picked last is kept for the next text, in every video and picture.
+- Texts no longer fade or rise. They appear and disappear at once, also in edits made before.
+- The version shows under the name of the app.
+
 ## 0.3.1
 
 - Q and E go faster each time you press them: 1, 2 and 3 times the speed, backwards and forwards. The picture shows the speed. W plays or pauses.

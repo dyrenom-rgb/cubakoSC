@@ -31,6 +31,7 @@ const VALID = {
   guides: (v) => v && ['grid', 'safe', 'centre', 'snap'].every((k) => typeof v[k] === 'boolean'),
   gpuVideo: (v) => typeof v === 'boolean',
   ripple: (v) => typeof v === 'boolean',
+  font: (v) => v === null || (typeof v === 'string' && /^[^"\\\p{Cc}]{1,100}$/u.test(v)),
   magnet: (v) => typeof v === 'boolean',
   pieceColors: (v) => typeof v === 'boolean',
   autosave: (v) => [0, 5, 10, 15, 30, 60].includes(v),
@@ -82,6 +83,7 @@ export function loadSettings() {
     imageType: 'png', // what edited pictures are saved and dragged out as
     guides: { grid: false, safe: false, centre: false, snap: true },
     ripple: true, // trimming a picture closes the gap it leaves
+    font: null, // the font picked last, for the next text
     magnet: true, // the playhead and what is dragged on the timeline catch on cuts
     pieceColors: true, // every cut piece has its own colour on the timeline
     autosave: 10, // minutes between the copies kept of an edit, 0 for none

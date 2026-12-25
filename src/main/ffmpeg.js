@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { isSilent, clipLength, contain, cropPixels, even, layerRect, motionLength, outputLayout, RATIOS, RISE, startOf, totalLength } from '../shared/geometry.js';
+import { isSilent, clipLength, contain, cropPixels, even, layerRect, outputLayout, RATIOS, startOf, totalLength } from '../shared/geometry.js';
 
 /** A file that comes with the app: beside it once installed, in the project while it is being built. */
 export const shipped = (name, own) => [process.resourcesPath && path.join(process.resourcesPath, name), path.join(import.meta.dirname, own)].find((p) => p && existsSync(p));
@@ -156,8 +156,8 @@ const picture = ({ info }, w, h) => `scale=${w}:${h}:flags=lanczos:in_color_matr
  * clips: [{ file, info, start, end, crop, hidden, audio: { pc, mic } }], played in order; a hidden one is black
  * layers: [{ file, info, start, end, at, x, y, w, audio }], videos on top, lowest first
  * `cleaned` on any of these holds files that stand in for its sound tracks, by track number
- * audios: [{ file, info, start, end, at, audio }], sound laid under everything
- * stills: [{ file, at, len, motion }], transparent pictures of the whole frame (text, paint), lowest first
+ * audios: [{ file, info, start, end, at, audio, only }], sound laid under everything; `only` names the one track to take from the file
+ * stills: [{ file, at, len }], transparent pictures of the whole frame (text, paint), lowest first
  * edit: { ratio, fit, sound: { pc, mic }, volume: { pc, mic } }
  * span: { start, end }, only this part of the timeline
  * output: { format: 'mp4' | 'gif', shortSide, fps }
@@ -215,16 +215,14 @@ export function exportArgs({ clips, layers = [], audios = [], stills = [], edit,
     const len = Math.min(clipLength(a), total - a.at);
     if (len <= 0 || isSilent(a.audio)) continue;
     const input = cut(a);
-    a.info.tracks.forEach((t, k) => sound(track(a, input, k), a.at, len, [a.audio]));
+    a.info.tracks.forEach((t, k) => (!a.only || a.only === t) && sound(track(a, input, k), a.at, len, [a.audio]));
   }
   for (const s of stills) {
     const len = Math.min(s.len, total - s.at);
     if (len <= 0) continue;
-    const input = open('-i', s.file), pad = `[l${top}]`, m = n(motionLength(s.len));
-    const moves = s.motion !== 'none';
-    chains.push(`[${input}:v:0]scale=out_color_matrix=bt709:out_range=tv,format=yuva420p,loop=loop=-1:size=1:start=0,settb=1/${fps},setpts=N,trim=duration=${n(len)},`
-      + (moves ? `fade=t=in:st=0:d=${m}:alpha=1,fade=t=out:st=${n(s.len - motionLength(s.len))}:d=${m}:alpha=1,` : '') + `setpts=PTS+${n(s.at)}/TB${pad}`);
-    lay(pad, 0, s.motion === 'rise' ? `'H*${RISE}*(1-min(1,max(0,(t-${n(s.at)})/${m})))'` : 0);
+    const input = open('-i', s.file), pad = `[l${top}]`;
+    chains.push(`[${input}:v:0]scale=out_color_matrix=bt709:out_range=tv,format=yuva420p,loop=loop=-1:size=1:start=0,settb=1/${fps},setpts=N,trim=duration=${n(len)},setpts=PTS+${n(s.at)}/TB${pad}`);
+    lay(pad, 0, 0);
   }
   if (gif) chains.push(`${video}split[g1][g2];[g1]palettegen=stats_mode=diff[p];[g2][p]paletteuse=dither=bayer:bayer_scale=4[g]`);
   else {

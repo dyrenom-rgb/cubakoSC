@@ -190,7 +190,7 @@ const complain = (e) => { console.error(e); toast(e.message ?? String(e)); };
 
 // ---- state shared with the UI ----
 
-const state = () => ({ ...recorder.status, settings, shotFolder: library.shots, projectFolder: library.projects, keyErrors, screens: listScreens().map(({ id, label, main, w, h }) => ({ id, label, main, w, h })) });
+const state = () => ({ ...recorder.status, version: app.getVersion(), settings, shotFolder: library.shots, projectFolder: library.projects, keyErrors, screens: listScreens().map(({ id, label, main, w, h }) => ({ id, label, main, w, h })) });
 function broadcast() {
   if (quitting) return; // the windows are closing
   mainWin?.webContents.send('state', state());
@@ -493,13 +493,13 @@ async function exportVideo({ edit, output, stills = [] }) {
     }
     for (const a of edit.audios ?? []) {
       const clip = await cleanClip(a);
-      audios.push({ ...clip, at: within(a.at, 0, 1e6, 0), audio: cleanSound(a.audio, clip.end - clip.start) });
+      audios.push({ ...clip, only: ['pc', 'mic'].includes(a.only) ? a.only : null, at: within(a.at, 0, 1e6, 0), audio: cleanSound(a.audio, clip.end - clip.start) });
     }
     if (stills.length) folder = await fs.mkdtemp(path.join(app.getPath('temp'), 'cubakosc-'));
     for (const [i, s] of stills.entries()) {
       const file = path.join(folder, `${i}.png`);
       await fs.writeFile(file, s.bytes);
-      drawn.push({ file, at: within(s.at, 0, 1e6, 0), len: within(s.len, 0.1, 1e6, 1), motion: ['fade', 'rise'].includes(s.motion) ? s.motion : 'none' });
+      drawn.push({ file, at: within(s.at, 0, 1e6, 0), len: within(s.len, 0.1, 1e6, 1) });
     }
     edit.volume = Object.fromEntries(['pc', 'mic'].map((t) => [t, within(edit.volume?.[t], 0, 2, 1)]));
     const gif = output.format === 'gif', ext = gif ? '.gif' : '.mp4';
@@ -507,7 +507,7 @@ async function exportVideo({ edit, output, stills = [] }) {
     if (!file) return null;
     if (!gif) {
       for (const [i, c] of clips.entries()) c.cleaned = await cleanedTracks(edit.clips[i].name, c.info.tracks, (t) => edit.sound?.[t] && c.audio[t]);
-      for (const [list, from] of [[layers, edit.layers], [audios, edit.audios]]) for (const [i, l] of list.entries()) l.cleaned = await cleanedTracks(from[i].name, l.info.tracks, () => l.audio);
+      for (const [list, from] of [[layers, edit.layers], [audios, edit.audios]]) for (const [i, l] of list.entries()) l.cleaned = await cleanedTracks(from[i].name, l.info.tracks, (t) => (!l.only || l.only === t) && l.audio);
       abort.signal.throwIfAborted();
     }
     const span = spanOf(edit, totalLength(clips)), total = span ? span.end - span.start : totalLength(clips);

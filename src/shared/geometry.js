@@ -112,7 +112,7 @@ export function frameOnSource({ srcW, srcH, crop, ratio = null, fit = false }) {
  * picture. Positions are fractions of the frame; text and brush sizes are fractions of its height, layer widths of its width.
  * What was on the frame stays reachable: when its place is cut off, it waits at the nearest edge.
  */
-export function carryOver({ texts, layers, paint }, a, b) {
+export function carryOver({ texts, layers, paints = [] }, a, b) {
   const within = (was, now, lo, hi) => (was >= lo && was <= hi ? clamp(now, lo, hi) : now);
   const x = (v) => (a.x + v * a.w - b.x) / b.w, y = (v) => (a.y + v * a.h - b.y) / b.h, tall = a.h / b.h;
   return {
@@ -121,7 +121,7 @@ export function carryOver({ texts, layers, paint }, a, b) {
       const w = (l.w * a.w) / b.w;
       return { ...l, w, x: within(l.x + l.w / 2, x(l.x) + w / 2, 0.03, 0.97) - w / 2, y: within(l.y, y(l.y), 0, 0.9) };
     }),
-    paint: paint && { ...paint, strokes: paint.strokes.map((s) => ({ ...s, size: s.size * tall, points: s.points.map(([px, py]) => [x(px), y(py)]) })) },
+    paints: paints.map((p) => ({ ...p, strokes: p.strokes.map((s) => ({ ...s, size: s.size * tall, points: s.points.map(([px, py]) => [x(px), y(py)]) })) })),
   };
 }
 
@@ -165,14 +165,15 @@ export const clipLength = (c) => c.end - c.start;
 export const newClip = (id, name, duration) => ({ id, name, start: 0, end: duration, audio: { pc: { ...SOUND }, mic: { ...SOUND } }, });
 export const newEdit = (clips) => ({
   clips, crops: Object.fromEntries(clips.map((c) => [c.name, { ...FULL }])), ratio: 'free', fit: false,
-  sound: { pc: true, mic: true }, volume: { pc: 1, mic: 1 }, layers: [], audios: [], texts: [], paint: null, markers: [], span: null,
+  sound: { pc: true, mic: true }, volume: { pc: 1, mic: 1 }, layers: [], audios: [], texts: [], paints: [], markers: [], span: null,
 });
 /** Brings timelines saved by earlier versions up to date: one volume per clip became one per track, and effects and transitions are gone. */
 export function upgradeEdit(edit) {
   const clips = edit.clips.map(({ volume = 1, fadeIn = 0, fadeOut = 0, effects, transition, ...c }) => ({
     ...c, audio: c.audio ?? { pc: { volume, fadeIn, fadeOut }, mic: { volume, fadeIn, fadeOut } },
   }));
-  return { ...newEdit([]), ...edit, clips, layers: (edit.layers ?? []).map(({ effects, ...l }) => l) };
+  const { paint, ...rest } = edit; // annotations were one layer once
+  return { ...newEdit([]), ...rest, clips, paints: edit.paints ?? (paint ? [paint] : []), layers: (edit.layers ?? []).map(({ effects, ...l }) => l) };
 }
 
 export const startOf = (clips, index) => clips.slice(0, index).reduce((at, c) => at + clipLength(c), 0);
@@ -228,13 +229,6 @@ export function layerRect(layer, info, width, height) {
   const w = layer.w * width;
   return { x: layer.x * width, y: layer.y * height, w, h: (w * info.height) / info.width };
 }
-
-// ---- text motion: one definition for the preview (canvas) and the export (FFmpeg) ----
-
-/** How long text takes to appear and disappear, and how far it rises (share of the frame's height). */
-export const MOTION = 0.4;
-export const RISE = 0.06;
-export const motionLength = (len) => Math.min(MOTION, len / 2);
 
 // ---- on-screen indicators: a place is { show, x, y }, 0..1 across the room left on the screen ----
 

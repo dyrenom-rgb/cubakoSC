@@ -78,7 +78,8 @@ header button, header select { height: 100%; border-width: 0 1px 0 0; }
 header button:hover:not(:disabled), header select:hover:not(:disabled) { background-color: var(--body); border-color: var(--line); }
 header button:active:not(:disabled) { background: var(--ink); }
 header :focus-visible { outline-offset: -4px; }
-.brand { display: flex; align-items: center; padding: 0 22px 0 20px; font-size: 15px; font-weight: 700; }
+.brand { display: grid; align-content: center; line-height: 1.25; padding: 0 22px 0 20px; font-size: 15px; font-weight: 700; }
+.brand small { color: var(--soft); font-size: 11px; font-weight: 400; }
 .legend { display: grid; text-align: left; line-height: 1.3; }
 .legend b { font-size: 13px; }
 header button:active small, header button.live small { color: inherit; }
@@ -418,7 +419,16 @@ dialog textarea { width: 100%; resize: vertical; }
 .about { display: grid; gap: 10px; }
 
 /* Outline, shadow and background of a text: name, colour, how much. */
-.slider.dressed { grid-template-columns: 82px 22px 1fr 38px; }
+.slider.dressed { grid-template-columns: 116px 22px 1fr 34px; }
+.dressed .toggle { gap: 8px; }
+.dressed.off > :not(.toggle) { opacity: .35; }
+.font-pick input { width: 100%; }
+.fonts { position: fixed; inset: auto; margin: 0; padding: 0; overflow-y: auto; border: 1px solid var(--ink); background: var(--face); color: var(--ink); }
+.fonts [role=option] { height: 32px; padding: 0 10px; font-size: 15px; line-height: 32px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; content-visibility: auto; contain-intrinsic-height: 32px; }
+.fonts [aria-selected=true] { font-weight: 700; }
+.fonts [role=option]:hover { background: var(--body); }
+.fonts [data-at], .fonts [data-at]:hover { background: var(--ink); color: var(--body); }
+.fonts p { margin: 0; padding: 10px; }
 .dressed .now { width: 22px; height: 22px; }
 
 /* Shapes to choose from, drawn with the same outlines as on the picture. */

@@ -39,7 +39,7 @@ function showLength(s) {
 }
 const replaySave = h('button', { onclick: () => ask('saveReplay') }, saveLegend);
 const fileButton = h('button', { 'aria-haspopup': 'menu', onclick: openFileMenu }, 'File');
-const header = h('header', {}, h('div.brand', {}, NAME), fileButton, h('span.grow'), snipButton, recordButton, target,
+const header = h('header', {}, h('div.brand', {}, NAME, h('small', { title: 'The version you have open' }, `v${state.version}`)), fileButton, h('span.grow'), snipButton, recordButton, target,
   h('div.replay', {}, h('label.toggle', { title: 'Keeps the last moments of your main monitor ready to save' }, replaySwitch, h('span', {}, 'Instant replay')),
     replayLength, replaySlider), replaySave);
 

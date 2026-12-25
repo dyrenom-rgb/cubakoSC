@@ -175,17 +175,17 @@ test('clips follow each other, and old timelines still open without effects', ()
   assert.equal(g.locate(clips, 4.5).index, 1);
   const old = g.upgradeEdit({ clips: [{ id: 1, name: 'a', start: 0, end: 2, effects: { blur: 1 }, transition: { type: 'fade', length: 1 }, volume: 0.4, fadeIn: 1, fadeOut: 0 }], crops: {}, ratio: '1:1' });
   assert.deepEqual(old.clips[0], { id: 1, name: 'a', start: 0, end: 2, audio: { pc: { volume: 0.4, fadeIn: 1, fadeOut: 0 }, mic: { volume: 0.4, fadeIn: 1, fadeOut: 0 } } });
-  assert.deepEqual([old.ratio, old.layers, old.texts, old.paint], ['1:1', [], [], null]);
+  assert.deepEqual([old.ratio, old.layers, old.texts, old.paints], ['1:1', [], [], []]);
   const range = (x) => x;
   assert.deepEqual(g.stack([{ at: 0, len: 2 }, { at: 1, len: 2 }, { at: 3, len: 1 }, { at: 0, len: 9 }], range), [0, 1, 0, 2]);
 });
 
 test('a new frame keeps shapes, sizes and places on the picture', () => {
   const src = { srcW: 1920, srcH: 1080 }, a = g.frameOnSource({ ...src, crop: g.FULL }), b = g.frameOnSource({ ...src, crop: g.cropForRatio(1, 1920, 1080), ratio: 1 });
-  const on = { texts: [{ x: 0.5, y: 0.8, size: 0.1 }], layers: [{ x: 0.3, y: 0.3, w: 0.2 }], paint: { at: 0, strokes: [{ size: 0.01, points: [[0.4, 0.4], [0.6, 0.6]] }] } };
+  const on = { texts: [{ x: 0.5, y: 0.8, size: 0.1 }], layers: [{ x: 0.3, y: 0.3, w: 0.2 }], paints: [{ at: 0, strokes: [{ size: 0.01, points: [[0.4, 0.4], [0.6, 0.6]] }] }] };
   const to = g.carryOver(on, a, b), back = g.carryOver(to, b, a);
-  near((to.paint.strokes[0].points[1][0] - to.paint.strokes[0].points[0][0]) * b.w, 0.2 * 1920);
-  near((to.paint.strokes[0].points[1][1] - to.paint.strokes[0].points[0][1]) * b.h, 0.2 * 1080);
+  near((to.paints[0].strokes[0].points[1][0] - to.paints[0].strokes[0].points[0][0]) * b.w, 0.2 * 1920);
+  near((to.paints[0].strokes[0].points[1][1] - to.paints[0].strokes[0].points[0][1]) * b.h, 0.2 * 1080);
   near(back.layers[0].x, 0.3);
   near(back.texts[0].y, 0.8);
   const bars = g.frameOnSource({ ...src, crop: g.FULL, ratio: 1, fit: true });

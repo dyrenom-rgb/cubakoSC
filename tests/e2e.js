@@ -661,7 +661,7 @@ const parts = {
     const offered = () => page.locator('.menu button .grow').allTextContents();
     await page.locator('.clip').nth(1).click({ button: 'right' });
     assert.equal(await page.locator('.clip').nth(1).getAttribute('aria-pressed'), 'true');
-    assert.deepEqual((await offered()).filter((x) => x !== 'Mute'), ['Split at the playhead', 'Split every track', 'Delete', 'Ripple delete']);
+    assert.deepEqual((await offered()).filter((x) => x !== 'Mute'), ['Split at the playhead', 'Split every track', 'Copy', 'Cut', 'Delete', 'Ripple delete']);
     await snap('menu-timeline');
     await page.click('.menu >> text="Ripple delete"');
     await until('clip gone', async () => await page.locator('.clip').count() === 1);
@@ -705,7 +705,8 @@ const parts = {
     await page.keyboard.press('t');
     await page.keyboard.type('Goal!');
     assert.equal(await page.inputValue('[aria-label="Words"]'), 'Goal!');
-    await page.selectOption('[aria-label="Font"]', 'Impact');
+    await page.fill('[aria-label="Font"]', 'impa');
+    await page.keyboard.press('Enter');
     await page.locator('.look [aria-label=Outline]').fill('0.14');
     await wait(500);
     assert.ok(await page.locator('.options:visible').evaluate((x) => x.scrollWidth <= x.clientWidth), 'the text panel fits its width');
@@ -721,9 +722,9 @@ const parts = {
     await page.click('text="Eraser"');
     await page.mouse.click(...on(0.25, 0.6));
     const saved = () => fs.readFile(path.join(lib, 'Projects', project), 'utf8').then(JSON.parse);
-    await until('one stroke left', async () => (await saved()).paint?.strokes.length === 1);
+    await until('one stroke left', async () => (await saved()).paints[0]?.strokes.length === 1);
     await page.keyboard.press('Control+z');
-    await until('stroke back', async () => (await saved()).paint?.strokes.length === 2);
+    await until('stroke back', async () => (await saved()).paints[0]?.strokes.length === 2);
     step('text, paint, eraser, undo');
 
     // Silence only the PC sound of the clip; the microphone stays.
@@ -772,7 +773,7 @@ const parts = {
     problems.splice(0, problems.length, ...problems.filter((x) => !x.includes('ERR_BLOCKED_BY_CLIENT')));
     step('about; the internet is out of reach');
 
-    // What the preview shows is what comes out: every clip, layer, text motion and annotation, side by side.
+    // What the preview shows is what comes out: every clip, layer, text and annotation, side by side.
     const sound = { pc: { volume: 1, fadeIn: 0, fadeOut: 0 }, mic: { volume: 1, fadeIn: 0, fadeOut: 0 } };
     const clip = (id, name) => ({ id, name: `${name}.mp4`, start: 1, end: 4, audio: sound });
     const full = { x: 0, y: 0, w: 1, h: 1 };
@@ -1265,13 +1266,13 @@ const parts = {
     await page.click('[data-shape=star]:visible');
     await page.click('.shapes >> text="Filled" >> visible=true');
     await pull('.glass', [0.7, 0.15], [0.9, 0.55]);
-    let strokes = (await saved('Clip.mp4')).paint.strokes;
+    let strokes = (await saved('Clip.mp4')).paints[0].strokes;
     assert.deepEqual(strokes.map((s) => s.shape), ['rect', 'oval', 'star']);
     const [a, b] = strokes[1].points;
     assert.ok(Math.abs((b[0] - a[0]) * 16 / 9 - (b[1] - a[1])) < 0.01, 'Shift draws a circle');
     await page.keyboard.press('Shift+E');
     await page.mouse.click(...await spot('.glass', 0.1, 0.35));
-    assert.equal((await saved('Clip.mp4')).paint.strokes.length, 2);
+    assert.equal((await saved('Clip.mp4')).paints[0].strokes.length, 2);
     await page.keyboard.press('u');
     await snap('design-video');
     await page.keyboard.press('t');
@@ -1337,17 +1338,17 @@ const parts = {
     };
     let text = await dragText([0.505, 0.2]);
     assert.ok(Math.abs(text.x - 0.5) < 1e-6, `text at ${text.x}`);
-    await page.keyboard.down('Alt');
+    await page.keyboard.down('Control');
     text = await dragText([0.507, 0.2]);
-    await page.keyboard.up('Alt');
-    assert.ok(Math.abs(text.x - 0.5) > 0.004, 'Alt moves freely');
+    await page.keyboard.up('Control');
+    assert.ok(Math.abs(text.x - 0.5) > 0.004, 'Ctrl moves freely');
     step('text snaps');
 
     // Another shape of frame: what lies on it keeps its shape and its place on the picture.
     const onPicture = (e) => {
       const c = e.crops['Clip.mp4'], bars = e.fit && e.ratio === '1:1', W = c.w * 1280, H = bars ? W : c.h * 720, Y = c.y * 720 - (H - c.h * 720) / 2;
-      const p = e.paint.strokes[0].points.map(([x, y]) => [c.x * 1280 + x * W, Y + y * H]), xs = p.map((q) => q[0]), ys = p.map((q) => q[1]);
-      return [Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), e.paint.strokes[0].size * H, e.texts[0].size * H];
+      const p = e.paints[0].strokes[0].points.map(([x, y]) => [c.x * 1280 + x * W, Y + y * H]), xs = p.map((q) => q[0]), ys = p.map((q) => q[1]);
+      return [Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), e.paints[0].strokes[0].size * H, e.texts[0].size * H];
     };
     const same = (x, y, what) => x.forEach((v, i) => assert.ok(Math.abs(v - y[i]) < 1.5, `${what}: ${x.map(Math.round)} became ${y.map(Math.round)}`));
     const before = onPicture(await edit());
@@ -1866,6 +1867,138 @@ const parts = {
     assert.deepEqual([await count(), await page.locator('[data-kind=audio]').count()], [before, 2]);
     await snap('cuts-end');
     step('dropped on the timeline; a layer cut alone');
+
+    // Text and annotations are cut like everything else.
+    const edit = async () => { await page.keyboard.press('Control+s'); await wait(150); return ask('loadEdit', 'Take.mp4'); };
+    const rulerAt = async (s) => { const q = await box('.ruler'), end = await length(); await page.mouse.click(q.x + (s / end) * q.width, q.y + 10); await wait(80); return q.width / end; };
+    const bar = async (kind, i = 0) => { await page.locator(`[data-kind=${kind}]`).nth(i).scrollIntoViewIfNeeded(); return box(`[data-kind=${kind}]`, i); }, n = (kind) => page.locator(`[data-kind=${kind}]`).count();
+    await page.keyboard.press('c');
+    let scale = await rulerAt(1);
+    await page.click('.transport', { position: { x: 3, y: 24 } });
+    await page.keyboard.press('t');
+    await page.keyboard.type('One');
+    await page.fill('[aria-label="Font"]', 'georg');
+    assert.ok(await page.locator('.fonts [role=option]').count() < 6, 'the list is searched');
+    await snap('fonts');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('text="Rise"').count(), 0);
+    await page.click('.look >> text="Outline"');
+    await snap('text-switches');
+    let e1 = await edit();
+    assert.deepEqual([e1.texts[0].font, e1.texts[0].look.line, 'motion' in e1.texts[0]], ['Georgia', 0.1, false]);
+    await page.click('.look >> text="Outline"');
+    assert.equal((await edit()).texts[0].look.line, 0);
+    await rulerAt(2);
+    await page.locator('[data-kind=text]').click();
+    await page.keyboard.press('s');
+    assert.equal(await n('text'), 2);
+    e1 = await edit();
+    const { len: l0, at: a0 } = e1.texts[0];
+    assert.ok(Math.abs(e1.texts[1].at - a0 - l0) < 1e-6 && Math.abs(l0 + e1.texts[1].len - 3) < 1e-6, 'the two halves meet');
+    await page.click('.tabs >> text="Annotate"');
+    const glass = await box('.glass');
+    await page.mouse.move(glass.x + 40, glass.y + 40); await page.mouse.down(); await page.mouse.move(glass.x + 120, glass.y + 90, { steps: 5 }); await page.mouse.up();
+    assert.equal(await n('paint'), 1);
+    await page.keyboard.press('s');
+    assert.equal(await n('paint'), 2);
+    step('text and annotations are cut; fonts are searched; styles switch on and off');
+
+    // Copy and paste: a text, an annotation, a sound of the clip, and a clip.
+    await page.locator('[data-kind=text]').first().click();
+    await page.keyboard.press('Control+c');
+    await rulerAt(4);
+    await page.keyboard.press('Control+v');
+    assert.equal(await n('text'), 3);
+    e1 = await edit();
+    assert.ok(Math.abs(e1.texts[2].at - 4) < 0.1 && e1.texts[2].text === 'One' && e1.texts[2].id !== e1.texts[0].id);
+    await page.locator('[data-kind=paint]').first().click();
+    await page.keyboard.press('Control+c'); await page.keyboard.press('Control+v');
+    assert.equal(await n('paint'), 3);
+    const sounds = await n('audio');
+    await page.locator('[data-kind=mic]').first().click();
+    await page.keyboard.press('Control+c'); await page.keyboard.press('Control+v');
+    assert.equal(await n('audio'), sounds + 1);
+    assert.equal((await edit()).audios.at(-1).only, 'mic');
+    const long0 = await length(), clips0 = await n('clip'), first = await page.locator('.piece.clip').first().getAttribute('aria-label');
+    await page.locator('.piece.clip').first().click();
+    await page.keyboard.press('Control+c');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Control+v');
+    assert.equal(await n('clip'), clips0 + 1);
+    assert.ok(await length() > long0 + 0.5);
+    assert.equal(await page.locator('.piece.clip').last().getAttribute('aria-label').then((v) => v.replace(/^Clip \d+/, '')), first.replace(/^Clip \d+/, ''));
+    // In the middle of a clip it goes in between, and what follows moves along with its layers.
+    await page.keyboard.press('Control+z');
+    const late = (await edit()).texts[2].at;
+    await rulerAt(3.5);
+    await page.keyboard.press('Control+v');
+    assert.equal(await n('clip'), clips0 + 2);
+    assert.ok((await edit()).texts[2].at > late + 0.5, 'the text stays with its picture');
+    await page.keyboard.press('Control+z');
+    // Cut takes it away, and it can come back.
+    await page.locator('[data-kind=text]').last().click();
+    const texts = await n('text');
+    await page.keyboard.press('Control+x');
+    assert.equal(await n('text'), texts - 1);
+    await page.keyboard.press('Control+v');
+    assert.equal(await n('text'), texts);
+    // While typing the same keys are for the words.
+    await page.locator('textarea[aria-label=Words]').click();
+    await page.keyboard.press('Control+a'); await page.keyboard.press('Control+v');
+    assert.equal(await n('text'), texts);
+    await page.keyboard.press('Control+z');
+    await page.click('.transport', { position: { x: 3, y: 24 } });
+    step('copy, cut and paste');
+
+    // Alt and drag leaves the original and moves a copy: on the timeline and on the picture.
+    await page.keyboard.press('Control+z');
+    const altDrag = async (b, dx, dy = 0) => { const X = b.x + b.width / 2, Y = b.y + b.height / 2; await page.keyboard.down('Alt'); await page.mouse.move(X, Y); await page.mouse.down(); await page.mouse.move(X + dx / 2, Y + dy / 2, { steps: 3 }); await page.mouse.move(X + dx, Y + dy, { steps: 3 }); await page.mouse.up(); await page.keyboard.up('Alt'); await wait(100); };
+    for (const kind of ['text', 'paint', 'audio']) {
+      const had = (await edit())[`${kind}s`], b = await bar(kind);
+      await altDrag(b, 1.5 * scale);
+      const has = (await edit())[`${kind}s`];
+      assert.equal(has.length, had.length + 1, kind);
+      assert.deepEqual(has.slice(0, had.length).map((q) => q.at), had.map((q) => q.at), 'the originals stay');
+    }
+    const c4 = await n('clip'), lastClip = await bar('clip', c4 - 1);
+    await altDrag(await bar('clip'), lastClip.x + lastClip.width - (await bar('clip')).x);
+    assert.equal(await n('clip'), c4 + 1);
+    const micBar = await bar('mic'), tunes = await n('audio');
+    await altDrag(micBar, scale);
+    assert.equal(await n('audio'), tunes + 1);
+    e1 = await edit();
+    await page.click('.tabs >> text="Text"');
+    await rulerAt(e1.texts[0].at + 0.2);
+    const g2 = await box('.glass'), before2 = e1.texts.length;
+    await altDrag({ x: g2.x + e1.texts[0].x * g2.width - 5, y: g2.y + e1.texts[0].y * g2.height - 5, width: 10, height: 10 }, 0, -g2.height * 0.3);
+    e1 = await edit();
+    assert.equal(e1.texts.length, before2 + 1);
+    assert.ok(e1.texts.at(-1).y < e1.texts[0].y - 0.2);
+    await snap('copies');
+    step('Alt and drag makes copies');
+
+    // The new kinds come out of an export, one microphone alone among them.
+    await page.click('text="Export" >> nth=-1');
+    const [out] = await until('export', () => files(/^Edit.*mp4$/), 40000);
+    assert.ok(Math.abs((await probe(path.join(lib, out))).duration - await length()) < 0.2);
+    // The font stays for the next video, also after the app was closed. What was copied can be pasted there.
+    await page.locator('[data-kind=text]').first().click();
+    await page.keyboard.press('Control+c');
+    await page.click('[aria-label="Back to library"]');
+    await page.click('text="Imported"');
+    await page.click('[aria-label="Open Dunes"]');
+    await page.waitForSelector('.clip');
+    await page.keyboard.press('Control+v');
+    await until('pasted elsewhere', async () => await n('text') === 1);
+    assert.match(await page.textContent('.brand small'), /^v\d+\.\d+\.\d+$/);
+    await app.close();
+    await launch();
+    await page.click('text="Imported"');
+    await page.click('[aria-label="Open Shore"]');
+    await page.waitForSelector('.clip');
+    await page.keyboard.press('t');
+    assert.equal(await page.inputValue('[aria-label="Font"]'), 'Georgia');
+    step('exported; pasted in another video; the font is remembered');
   },
 
   async playback() {

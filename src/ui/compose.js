@@ -2,7 +2,7 @@
 // The preview shows this, and the export uses the same drawText and drawPaint, so both look alike.
 import { curve, trace } from '../shared/shape.js';
 import { against, drawWords, lookOf } from '../shared/text-look.js';
-import { contain, layerRect, motionLength, RISE } from '../shared/geometry.js';
+import { contain, layerRect } from '../shared/geometry.js';
 
 /** One clip in the frame, with black around it. */
 export function drawClip(c, width, height, video, crop) {
@@ -40,21 +40,6 @@ export function drawText(c, t, width, height) {
   drawWords(c, t.text.split('\n'), (i) => [t.x * width, r.y + px * 0.1 + (i + 0.5) * px * LINE], { color: t.color, look, px });
   c.restore();
 }
-/** Text at `at` seconds into its own time, fading or rising in and fading out. */
-export function drawMovingText(c, t, width, height, at) {
-  if (t.motion === 'none') return drawText(c, t, width, height);
-  const m = motionLength(t.len);
-  if (at >= m && t.len - at >= m) return drawText(c, t, width, height);
-  c.save();
-  c.globalAlpha = Math.max(0, Math.min(1, at / m, (t.len - at) / m));
-  if (t.motion === 'rise') c.translate(0, height * RISE * (1 - Math.min(1, at / m)));
-  // Outline and letters must fade as one, so the text is drawn apart and laid on whole.
-  const whole = new OffscreenCanvas(width, height);
-  drawText(whole.getContext('2d'), t, width, height);
-  c.drawImage(whole, 0, 0);
-  c.restore();
-}
-
 /** A shape between two corners. Lines run from one to the other. */
 function drawShape(c, s, [[x1, y1], [x2, y2]]) {
   if (s.shape === 'line') { c.moveTo(x1, y1); c.lineTo(x2, y2); return c.stroke(); }
@@ -95,12 +80,12 @@ export function drawPaint(c, strokes, width, height) {
 
 /** The texts and the paint as transparent PNGs of the whole output frame. */
 export async function drawStills(edit, width, height, total) {
-  const still = async (draw, { at, len, motion }) => {
+  const still = async (draw, { at, len }) => {
     const canvas = new OffscreenCanvas(width, height);
     draw(canvas.getContext('2d'));
-    return { at, len, motion, bytes: new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer()) };
+    return { at, len, bytes: new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer()) };
   };
   const list = edit.texts.filter((t) => t.text.trim() && t.at < total).map((t) => still((c) => drawText(c, t, width, height), t));
-  if (edit.paint?.strokes.length && edit.paint.at < total) list.push(still((c) => drawPaint(c, edit.paint.strokes, width, height), { ...edit.paint, motion: 'none' }));
+  for (const p of edit.paints) if (p.strokes.length && p.at < total) list.push(still((c) => drawPaint(c, p.strokes, width, height), p));
   return Promise.all(list);
 }

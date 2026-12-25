@@ -303,7 +303,7 @@ export async function openImageEditor(host, name, { back, settings, set }) {
     i.x1 += p.cx + dx * c - dy * s - q.cx;
     i.y1 += p.cy + dx * s + dy * c - q.cy;
   }
-  const type = { font: 'Segoe UI', look: { ...PLAIN } }; // for the next text
+  const type = { font: settings().font ?? 'Segoe UI', look: { ...PLAIN } }; // for the next text
   const written = () => (item()?.type === 'text' ? item() : null);
   function typeText(x, y) {
     const scale = canvas.getBoundingClientRect().width / W;
@@ -419,7 +419,7 @@ export async function openImageEditor(host, name, { back, settings, set }) {
   };
   const words = h('textarea', { rows: 2, 'aria-label': 'Words', oninput: () => { if (written()) { reword(written(), { text: words.value }); draw(); } },
     onchange: () => { if (written() && !words.value.trim()) return DO.remove(); commit(); } });
-  const fonts = fontPick(() => written()?.font ?? type.font, (font) => { type.font = font; if (written()) { reword(written(), { font }); commit(); } });
+  const fonts = fontPick(() => written()?.font ?? type.font, (font) => { type.font = font; set('font', font); if (written()) { reword(written(), { font }); commit(); } });
   const dress = lookPanel(() => ({ color: written()?.color ?? color, look: written() ? lookOf(written()) : type.look }), (look, done) => { type.look = look; if (written()) { written().look = look; if (done) commit(); else draw(); } }, { settings, set });
   const textBox = h('div.group', {}, words, fonts, dress);
   canvas.addEventListener('dblclick', () => { if (written()) { words.focus(); words.select(); } });
