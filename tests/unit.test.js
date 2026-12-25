@@ -213,8 +213,8 @@ test('usual shortcuts do not clash', () => {
   assert.equal(comboOf({ key: '1', code: 'Numpad1' }), 'Num 1');
   assert.equal(actionFor('K', 'video', { split: 'K' }).id, 'split');
   assert.equal(actionFor('S', 'video', { split: 'K' }), null);
-  assert.equal(keyOf('play', { split: 'K' }), ''); // a key of your own wins from a usual one
-  assert.equal(keyOf('play', { select: 'K' }), 'K');
+  assert.equal(keyOf('play', { split: 'W' }), ''); // a key of your own wins from a usual one
+  assert.equal(keyOf('play', { gone: 'W' }), 'W');
 });
 
 test('colours survive the wheel', () => {

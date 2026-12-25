@@ -75,7 +75,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set, c
 
   let undo = [], redo = [], saved = structuredClone(edit);
   // `picked` is what the panels act on: { kind: 'clip' | 'pc' | 'mic' | 'layer' | 'audio' | 'text' | 'paint' | 'marker', id }.
-  let way = 1, resting = null; // playing backwards is -1; `resting` is where the playhead stays while an edge that is dragged shows its own moment
+  let way = 1, speed = 1, resting = null; // playing backwards is -1; `resting` is where the playhead stays while an edge that is dragged shows its own moment
   let t = 0, playing = false, picked = null, zoom = 1, scale = null, touched = false, exporting = false, closed = false, tab = 'frame';
   let output = { format: 'mp4', shortSide: 0 };
   const total = () => totalLength(edit.clips);
@@ -411,13 +411,23 @@ export async function openVideoEditor(host, name, { back, open, settings, set, c
     if (on && to < 0 && t <= 0.05) seek(total());
     playing = on;
     way = to;
-    if (on && to < 0) { player.pause(); ticked = performance.now(); } else if (on) { ticked = performance.now(); player.audio.resume(); if (!current().gap) player.deck.play(); } else { player.pause(); seek(t); }
+    setSpeed(1);
+    if (on && to < 0) { player.pause(); ticked = performance.now(); } else if (on) { ticked = performance.now(); player.audio.resume(); if (!current().gap) player.deck.play(speed); } else { player.pause(); seek(t); }
     playButton.replaceChildren(icon(on ? 'pause' : 'play'));
     playButton.ariaLabel = on ? 'Pause' : 'Play';
     playTip();
   }
+  const speedSign = h('output.speed', { hidden: true });
+  area.append(speedSign);
+  function setSpeed(v) {
+    speed = v;
+    speedSign.textContent = `${way < 0 ? '\u2212' : ''}${v}\u00d7`;
+    speedSign.hidden = !playing || (v === 1 && way > 0);
+  }
+  /** Plays that way. Pressed again while it does, it goes faster: 1, 2 and 3 times the normal speed. */
+  const shuttle = (to) => (playing && way === to ? setSpeed(Math.min(3, speed + 1)) : setPlaying(true, to));
   function advance() {
-    const { video } = player.deck, now = performance.now(), passed = Math.min(0.25, (now - ticked) / 1000);
+    const { video } = player.deck, now = performance.now(), passed = Math.min(0.25, (now - ticked) / 1000) * speed;
     if (way < 0) { // browsers cannot play backwards, so each picture is looked up as soon as the last one is there
       ticked = now;
       t = Math.max(0, t - passed);
@@ -434,7 +444,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set, c
     } else if (video.currentTime < clip.end - 0.005 && !video.ended) {
       if (video.seeking) return;
       t = start + Math.max(0, video.currentTime - clip.start);
-      player.deck.play();
+      player.deck.play(speed);
       return;
     }
     t = start + clipLength(clip);
@@ -447,7 +457,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set, c
       player.swap();
       player.deck.load(next, Math.abs(player.deck.video.currentTime - next.start) > 0.05 || player.deck.name !== next.name ? next.start : undefined);
       player.mark();
-      player.deck.play();
+      player.deck.play(speed);
     }
     if (framed !== next.name) reframe();
     cue(index + 1);
@@ -462,7 +472,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set, c
     requestAnimationFrame(frame);
     if (playing) { advance(); head(); }
     const heard = playing && way > 0;
-    player.follow([...edit.layers, ...edit.audios], t, heard);
+    player.follow([...edit.layers, ...edit.audios], t, heard, speed);
     for (const name of player.stuck(heard)) makeCopy(name);
     loudness();
     loud.update(heard ? player.peaks() : [0, 0]);
@@ -1319,7 +1329,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set, c
   const DO = {
     undo: () => travel(undo, redo), redo: () => travel(redo, undo), remove, rippleRemove, selectAll: pickEverything, ripple: () => setRipple(!rippling),
     toFront: () => order('front'), forward: () => order('forward'), backward: () => order('backward'), toBack: () => order('back'), earlier: () => shiftPicked(-1), later: () => shiftPicked(1),
-    play: () => setPlaying(!playing), playOn: () => setPlaying(!playing || way < 0), playBack: () => setPlaying(!playing || way > 0, -1), frameBack: () => step(-1 / 30), frameOn: () => step(1 / 30), secondBack: () => step(-1), secondOn: () => step(1),
+    play: () => setPlaying(!playing), playOn: () => shuttle(1), playBack: () => shuttle(-1), frameBack: () => step(-1 / 30), frameOn: () => step(1 / 30), secondBack: () => step(-1), secondOn: () => step(1),
     start: () => step(-t), end: () => step(total() - t), cutBack: () => jump(cuts(), -1), cutOn: () => jump(cuts(), 1), zoomIn: () => setZoom(zoom * 1.25), zoomOut: () => setZoom(zoom * 0.8), zoomAll: () => setZoom(1), magnet: () => set('magnet', !settings().magnet), controls,
     split: () => split(), splitAll: () => split(true), setIn: () => setEnd('in'), setOut: () => setEnd('out'), clearInOut: clearEnds, marker: addMarker,
     markerBack: () => jump(edit.markers.map((m) => m.at), -1), markerOn: () => jump(edit.markers.map((m) => m.at), 1),

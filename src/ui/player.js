@@ -61,12 +61,14 @@ export class Deck {
     this.gain.gain.value = this.sides.some((s) => s.track === this.first && s.url) ? 0 : level[this.first];
     for (const s of this.sides) s.gain.gain.value = s.url ? level[s.track] : 0;
   }
-  play() {
+  /** `speed` is how many times as fast as normal. Voices keep their pitch. */
+  play(speed = 1) {
+    for (const m of [this.video, ...this.sides.map((s) => s.el)]) if (m.playbackRate !== speed) m.playbackRate = speed;
     if (this.video.paused) this.video.play().catch(() => {});
     for (const { el, url } of this.sides) {
       if (!url) continue;
       if (el.paused) el.play().catch(() => {});
-      if (Math.abs(el.currentTime - this.video.currentTime) > 0.08) el.currentTime = this.video.currentTime;
+      if (Math.abs(el.currentTime - this.video.currentTime) > 0.08 * speed) el.currentTime = this.video.currentTime;
     }
   }
   pause() { this.video.pause(); for (const s of this.sides) s.el.pause(); }
@@ -110,7 +112,7 @@ export class Player {
   mark() { this.decks.forEach((d, i) => d.video.classList.toggle('front', i === 0)); }
   pause() { for (const d of [...this.decks, ...this.layers.values()]) d.pause(); }
   /** Keeps every video and audio layer at the moment `t`, loading each a little before it is needed. */
-  follow(layers, t, playing) {
+  follow(layers, t, playing, speed = 1) {
     for (const [id, d] of this.layers) if (!layers.some((l) => l.id === id)) { d.free(); this.layers.delete(id); }
     for (const l of layers) {
       const at = t - l.at, active = at >= 0 && at < l.end - l.start;
@@ -121,9 +123,9 @@ export class Player {
       }
       const want = l.start + Math.min(Math.max(0, at), l.end - l.start - 0.02);
       const off = Math.abs(d.video.currentTime - want);
-      if (d.clip?.id !== l.id || (!d.video.seeking && off > (active && playing ? 0.12 : 0.02))) d.load(l, want);
+      if (d.clip?.id !== l.id || (!d.video.seeking && off > (active && playing ? 0.12 * speed : 0.02))) d.load(l, want);
       d.clip = l;
-      if (active && playing) d.play(); else d.pause();
+      if (active && playing) d.play(speed); else d.pause();
     }
   }
   /** The names of the files that turn out not to play here. */

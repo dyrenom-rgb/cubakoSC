@@ -2,10 +2,14 @@
 
 Versions follow [Semantic Versioning](https://semver.org). While the first number is 0, anything may still change.
 
+## 0.3.1
+
+- Q and E go faster each time you press them: 1, 2 and 3 times the speed, backwards and forwards. The picture shows the speed. W plays or pauses.
+
 ## 0.3.0
 
 - Split cuts only what is selected: a video layer, the picture or one sound. With nothing selected, or with Ctrl+K, it cuts every track.
-- New editing shortcuts: Z and X zoom the timeline out and in, C shows all of it, Q plays backwards, E plays forwards, K plays or pauses, and Space is ripple delete. The eraser moved to Shift+E. Shortcuts you changed yourself stay as they are.
+- New editing shortcuts: Z and X zoom the timeline out and in, C shows all of it, Q plays backwards, E plays forwards, and Space is ripple delete. The eraser moved to Shift+E. Shortcuts you changed yourself stay as they are.
 - The playhead stays where it is when you click or trim a piece. It moves on the ruler.
 - Magnet makes the playhead and what you drag catch on cuts, and can be switched off.
 - Every cut piece and layer has its own colour.

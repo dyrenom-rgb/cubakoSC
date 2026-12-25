@@ -4,7 +4,7 @@
 const V = 'video', P = 'image', B = 'both';
 const list = [
   ['Everywhere', B, [['undo', 'Undo', 'Ctrl+Z'], ['redo', 'Redo', 'Ctrl+Y'], ['remove', 'Delete what is selected', 'Delete']]],
-  ['Playing and moving', V, [['play', 'Play or pause', 'K'], ['playBack', 'Play backwards or pause', 'Q'], ['playOn', 'Play forwards or pause', 'E'], ['frameBack', 'One frame back', 'Left'], ['frameOn', 'One frame on', 'Right'],
+  ['Playing and moving', V, [['play', 'Play or pause', 'W'], ['playBack', 'Play backwards, again for 2\u00d7 and 3\u00d7', 'Q'], ['playOn', 'Play forwards, again for 2\u00d7 and 3\u00d7', 'E'], ['frameBack', 'One frame back', 'Left'], ['frameOn', 'One frame on', 'Right'],
     ['secondBack', 'One second back', 'Shift+Left'], ['secondOn', 'One second on', 'Shift+Right'], ['start', 'Go to the start', 'Home'], ['end', 'Go to the end', 'End'],
     ['cutBack', 'Previous cut', 'Up'], ['cutOn', 'Next cut', 'Down'], ['zoomOut', 'Zoom the timeline out', 'Z'], ['zoomIn', 'Zoom the timeline in', 'X'], ['zoomAll', 'Show the whole timeline', 'C']]],
   ['Timeline', V, [['split', 'Split what is selected at the playhead', 'S'], ['splitAll', 'Split every track', 'Ctrl+K'], ['rippleRemove', 'Ripple delete', 'Space'], ['ripple', 'Ripple trimming on or off', 'R'], ['magnet', 'Magnet on or off', 'Shift+S'], ['selectAll', 'Select everything', 'Ctrl+A'],

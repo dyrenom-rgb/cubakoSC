@@ -410,13 +410,13 @@ const parts = {
 
     // Playing runs through the gap at the right speed.
     await page.mouse.click(x(2.5), ruler.y + 10);
-    await page.keyboard.press('e');
+    await page.keyboard.press('w');
     const now = async () => Number(/0:([\d.]+) \//.exec(await page.locator('.transport output').textContent())[1]);
     await until('in the gap', async () => await now() > 3.2);
     const t0 = Date.now(), p0 = await now();
     await until('after the gap', async () => await now() > 6.6, 8000);
     const pace = (await now() - p0) / ((Date.now() - t0) / 1000);
-    await page.keyboard.press('e');
+    await page.keyboard.press('w');
     assert.ok(pace > 0.85 && pace < 1.15, `pace ${pace}`);
     step(`plays through a gap at ${pace.toFixed(2)}x`);
     await page.keyboard.press('Control+z');
@@ -988,10 +988,10 @@ const parts = {
     await snap('audio-layer');
     // Both are heard while playing.
     await page.keyboard.press('Home');
-    await page.keyboard.press('e');
+    await page.keyboard.press('w');
     await wait(1200);
     assert.ok(await page.evaluate(() => document.querySelectorAll('.stage video').length) === 2, 'audio adds no picture');
-    await page.keyboard.press('e');
+    await page.keyboard.press('w');
     step('two audio layers added, moved, trimmed');
     // The meter shows what the export will have, on both sides, and falls when paused.
     const number = async () => Number((await page.textContent('.loudest')).replace('\u2212', '-'));
@@ -999,13 +999,13 @@ const parts = {
     const ruler = await page.locator('.ruler').boundingBox();
     await page.mouse.click(ruler.x + 1, ruler.y + 8);
     await page.click('.loudest');
-    await page.keyboard.press('e');
+    await page.keyboard.press('w');
     await wait(700);
     const seen = [];
     for (let i = 0; i < 12; i++) { seen.push(await values()); await wait(100); }
     const sides = seen.map((v) => v[0]).sort((a, b) => a - b).slice(6, 7).concat(seen.map((v) => v[1]).sort((a, b) => a - b).slice(6, 7)); // the usual level
     await snap('meter');
-    await page.keyboard.press('e');
+    await page.keyboard.press('w');
     const shownLoud = await number();
     await wait(2500);
     assert.deepEqual(await values(), [-60, -60], 'falls to nothing');
@@ -1444,7 +1444,7 @@ const parts = {
     await page.keyboard.press('i');
     await wait(300);
     await snap('tools-shortcuts');
-    assert.deepEqual((await ask('state')).settings.shortcuts, { split: 'K', play: '', marker: 'I', setIn: '' });
+    assert.deepEqual((await ask('state')).settings.shortcuts, { split: 'K', marker: 'I', setIn: '' });
     await page.click('dialog:has(.shortcuts) .primary');
     await page.click('dialog .primary');
     await goTo(4);
@@ -1602,7 +1602,7 @@ const parts = {
     step(`noise in a pause ${was.pause} dB, then ${now.pause}; voice ${was.talk}, then ${now.talk}; start ${a.map(Math.round)} ms, then ${b.map(Math.round)}; muted sounds ${gone}`);
 
     // The preview says the same: in a pause only the cleaned microphone is left.
-    const peak = async () => { await page.keyboard.press('Home'); await page.click('.loudest'); await page.keyboard.press('e'); await wait(1000); await page.keyboard.press('e'); return Number((await page.textContent('.loudest')).replace('\u2212', '-')); };
+    const peak = async () => { await page.keyboard.press('Home'); await page.click('.loudest'); await page.keyboard.press('w'); await wait(1000); await page.keyboard.press('w'); return Number((await page.textContent('.loudest')).replace('\u2212', '-')); };
     const talking = await peak();
     await page.locator('.piece[data-kind=mic]').click();
     await page.keyboard.press('Shift+M');
@@ -1766,13 +1766,35 @@ const parts = {
     await page.keyboard.press('e');
     const turned = await now();
     await until('forwards again', async () => await now() > turned + 0.5, 5000);
-    await page.keyboard.press('e');
+    await page.keyboard.press('w');
     const stopped = await now(); await wait(300);
     assert.equal(await now(), stopped);
     await at(0.6);
     await page.keyboard.press('q');
     await until('stops at the start', async () => await now() === 0 && page.locator('[aria-label="Play"]').count(), 4000);
     step(`backwards at ${pace.toFixed(2)}x, and forwards from there`);
+    // Pressed again it goes faster, up to 3 times. W pauses, and the next start is at normal speed.
+    const paceOf = async (key, times, start) => {
+      await at(start);
+      for (let k = 0; k < times; k++) await page.keyboard.press(key);
+      await wait(400);
+      const sign = await page.locator('.speed').isVisible() ? await page.textContent('.speed') : '', a = await page.evaluate(() => [performance.now(), document.querySelector('.transport output').textContent]);
+      await wait(1200);
+      const b = await page.evaluate(() => [performance.now(), document.querySelector('.transport output').textContent]), sec = (s) => Number(/0:([\d.]+) \//.exec(s)[1]);
+      if (times === 3 && key === 'e') await snap('speed');
+      await page.keyboard.press('w');
+      const still = await now(); await wait(150);
+      assert.equal(await now(), still, 'W pauses');
+      return [sign, (sec(b[1]) - sec(a[1])) / ((b[0] - a[0]) / 1000)];
+    };
+    const paces = [];
+    for (const [key, times, start, sign, want] of [['e', 1, 1, '', 1], ['e', 2, 1, '2\u00d7', 2], ['e', 3, 1, '3\u00d7', 3], ['e', 5, 1, '3\u00d7', 3], ['q', 2, 8, '\u22122\u00d7', -2], ['q', 3, 8, '\u22123\u00d7', -3]]) {
+      const [shown, v] = await paceOf(key, times, start);
+      paces.push(v.toFixed(2));
+      assert.equal(shown, sign);
+      assert.ok(Math.abs(v - want) < 0.3 * Math.abs(want), `${key} pressed ${times} times plays at ${v}`);
+    }
+    step(`speeds ${paces.join(', ')}`);
 
     // Space closes the gap, also right after a button was clicked.
     const had = await count(), long = await length();
@@ -1855,10 +1877,10 @@ const parts = {
     const plays = async (name, copy) => {
       await page.click(`[aria-label="Open ${name}"]`);
       await page.waitForSelector('.ruler');
-      await page.keyboard.press('e');
+      await page.keyboard.press('w');
       if (copy) { await until(`a copy of ${name}`, async () => (await video()).copy, 20000); await until('no note', async () => !await note()); }
       await page.keyboard.press('Home');
-      if (await page.locator('[aria-label="Play"]').count()) await page.keyboard.press('e');
+      if (await page.locator('[aria-label="Play"]').count()) await page.keyboard.press('w');
       await wait(1500);
       const v = await video();
       assert.ok(v.time > 0.8 && v.wide === 1280 && v.sound && v.copy === copy, `${name}: ${JSON.stringify(v)}`);
