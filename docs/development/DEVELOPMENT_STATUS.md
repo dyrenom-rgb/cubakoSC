@@ -1,6 +1,6 @@
 # Status
 
-Version 0.2.1, the third update since the first public release.
+Version 0.3.0, the fourth update since the first public release.
 
 | Area | State |
 |---|---|

@@ -5,7 +5,7 @@ import { colorPick } from './color.js';
 import { CropBox } from './crop-box.js';
 import { meter } from './meter.js';
 import { exported, saveTo } from './save-to.js';
-import { arrange, cutsOf, has as holds, lift, ripple, runOf, runs, tidy, trimPart, trimRipple } from '../shared/timeline.js';
+import { arrange, cutAt, cutsOf, has as holds, lift, ripple, runOf, runs, tidy, tinted, tintLayers, trimPart, trimRipple } from '../shared/timeline.js';
 import { actionFor, comboOf, keyOf } from '../shared/shortcuts.js';
 import { fontPick, lookPanel } from './text-panel.js';
 import { shapePick } from './shape-pick.js';
@@ -27,7 +27,7 @@ function apart([x, y], [ax, ay], [bx, by]) {
 }
 
 /** `name` is a video in the library, or a project file. */
-export async function openVideoEditor(host, name, { back, open, settings, set }) {
+export async function openVideoEditor(host, name, { back, open, settings, set, controls }) {
   const infos = new Map();
   const learn = async (n) => {
     if (infos.has(n)) return;
@@ -65,9 +65,17 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
   }
   const sources = isProject ? [...new Set(edit.clips.map((c) => c.name))] : [name];
   edit ??= newEdit(sources.map(whole));
+  /** Every piece on the timeline that has no colour yet gets one. */
+  function tint() {
+    edit.clips = tinted(edit.clips);
+    const used = edit.clips.filter((c) => !c.gap).map((c) => c.tint);
+    for (const list of [edit.layers, edit.audios, edit.texts]) { tintLayers(list, used); used.push(...list.map((x) => x.tint)); }
+  }
+  tint();
 
   let undo = [], redo = [], saved = structuredClone(edit);
   // `picked` is what the panels act on: { kind: 'clip' | 'pc' | 'mic' | 'layer' | 'audio' | 'text' | 'paint' | 'marker', id }.
+  let way = 1, resting = null; // playing backwards is -1; `resting` is where the playhead stays while an edge that is dragged shows its own moment
   let t = 0, playing = false, picked = null, zoom = 1, scale = null, touched = false, exporting = false, closed = false, tab = 'frame';
   let output = { format: 'mp4', shortSide: 0 };
   const total = () => totalLength(edit.clips);
@@ -396,16 +404,27 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     const next = edit.clips.slice(index + 1).find((c) => !c.gap);
     if (next) player.next.load(next, next.start);
   }
-  function setPlaying(on) {
-    if (on && t >= total() - 0.05) seek(0);
+  /** `to` is 1 to play forwards, or -1 to run the picture backwards, without sound. */
+  function setPlaying(on, to = 1) {
+    if (on && playing) player.pause();
+    if (on && to > 0 && t >= total() - 0.05) seek(0);
+    if (on && to < 0 && t <= 0.05) seek(total());
     playing = on;
-    if (on) { ticked = performance.now(); player.audio.resume(); if (!current().gap) player.deck.play(); } else { player.pause(); seek(t); }
+    way = to;
+    if (on && to < 0) { player.pause(); ticked = performance.now(); } else if (on) { ticked = performance.now(); player.audio.resume(); if (!current().gap) player.deck.play(); } else { player.pause(); seek(t); }
     playButton.replaceChildren(icon(on ? 'pause' : 'play'));
     playButton.ariaLabel = on ? 'Pause' : 'Play';
     playTip();
   }
   function advance() {
     const { video } = player.deck, now = performance.now(), passed = Math.min(0.25, (now - ticked) / 1000);
+    if (way < 0) { // browsers cannot play backwards, so each picture is looked up as soon as the last one is there
+      ticked = now;
+      t = Math.max(0, t - passed);
+      if (t === 0) return setPlaying(false);
+      if (!video.seeking) seek(t);
+      return;
+    }
     const index = Math.max(0, edit.clips.findIndex((c) => c.id === onClip)), clip = edit.clips[index], start = startOf(edit.clips, index);
     const next = edit.clips[index + 1];
     ticked = now;
@@ -442,10 +461,11 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     if (closed) return;
     requestAnimationFrame(frame);
     if (playing) { advance(); head(); }
-    player.follow([...edit.layers, ...edit.audios], t, playing);
-    for (const name of player.stuck(playing)) makeCopy(name);
+    const heard = playing && way > 0;
+    player.follow([...edit.layers, ...edit.audios], t, heard);
+    for (const name of player.stuck(heard)) makeCopy(name);
     loudness();
-    loud.update(playing ? player.peaks() : [0, 0]);
+    loud.update(heard ? player.peaks() : [0, 0]);
     stage.classList.toggle('dark', !holds(current(), 'video'));
     paint();
   }
@@ -461,11 +481,11 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
   const switches = { pc: rowSwitch('pc', 'Desktop'), mic: rowSwitch('mic', 'Microphone') };
   const pps = () => scale ?? ((scroller.clientWidth - 40) / Math.max(1, total())) * zoom;
   function head() {
-    headLine.style.transform = `translateX(${t * pps()}px)`;
+    headLine.style.transform = `translateX(${(resting ?? t) * pps()}px)`;
     timeText.textContent = `${clock(t, true)} / ${clock(total(), true)}`;
     if (playing) {
       const x = t * pps() + 20;
-      if (x < scroller.scrollLeft || x > scroller.scrollLeft + scroller.clientWidth - 20) scroller.scrollLeft = x - 60;
+      if (x < scroller.scrollLeft || x > scroller.scrollLeft + scroller.clientWidth - 20) scroller.scrollLeft = way > 0 ? x - 60 : x - scroller.clientWidth + 80;
     }
   }
   const ROW_NAMES = { marker: 'the marker row', text: 'text rows', paint: 'the Annotate row', layer: 'video layers', video: 'the video row', pc: 'the Desktop row', mic: 'the microphone row', audio: 'audio layers' };
@@ -494,7 +514,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
       return m;
     }));
     const piece = (cls, kind, x, label, at, len, ...inside) => {
-      const el = h(`div.piece.${cls}`, { 'data-kind': kind, 'data-id': x.id ?? '', tabIndex: 0, role: 'button', 'aria-label': label }, inside);
+      const el = h(`div.piece.${cls}`, { 'data-kind': kind, 'data-id': x.id ?? '', 'data-tint': x.tint, tabIndex: 0, role: 'button', 'aria-label': label }, inside);
       Object.assign(el.style, { left: `${at * k}px`, width: `${Math.max(2, len * k)}px` });
       el.onfocus = () => { if (!isPicked({ kind, id: x.id })) pick({ kind, id: x.id }); };
       return el;
@@ -542,7 +562,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
       row('sound', switches[track], runs(edit.clips, track).filter((r) => tracksOf(edit.clips[r.from].name).includes(track)).map((r, i) => {
         const c = edit.clips[r.from], [at, len] = reach(r), { duration } = infos.get(c.name);
         const el = piece(`wave${isSilent(c.audio[track]) ? '.silent' : ''}`, track, c, `${label} of clip ${i + 1}`, at, len, trims());
-        Object.assign(el.style, { backgroundImage: `url("${mediaUrl(`wave-${track}`, c.name)}")`, backgroundSize: `${duration * k}px calc(var(--row) - 5px)`, backgroundPosition: `${-c.start * k}px 2px` });
+        Object.assign(el.style, { backgroundImage: `url("${mediaUrl(`wave-${track}`, c.name)}")`, backgroundSize: `${duration * k}px calc((var(--row) - 5px) * var(--loud, 1))`, backgroundPosition: `${-c.start * k}px 50%` });
         return el;
       }), track);
     }
@@ -552,7 +572,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
       row('sound', toggle('Audio', own.some((a) => !a.audio.muted), (v) => setMuted(own.map((a) => a.audio), !v)), edit.audios.filter((_, i) => deck[i] === r).map((a) => {
         const { duration, tracks: [track] } = infos.get(a.name);
         const el = piece(`wave.tune${isSilent(a.audio) ? '.silent' : ''}`, 'audio', a, `Audio, ${plain(a.name)}`, a.at, clipLength(a), h('span', {}, `${plain(a.name)}${a.audio.muted ? ' (muted)' : ''}`), trims());
-        Object.assign(el.style, { backgroundImage: `url("${mediaUrl(`wave-${track}`, a.name)}")`, backgroundSize: `${duration * k}px calc(var(--row) - 5px)`, backgroundPosition: `${-a.start * k}px 2px` });
+        Object.assign(el.style, { backgroundImage: `url("${mediaUrl(`wave-${track}`, a.name)}")`, backgroundSize: `${duration * k}px calc((var(--row) - 5px) * var(--loud, 1))`, backgroundPosition: `${-a.start * k}px 50%` });
         return el;
       }), 'audio');
     }
@@ -562,7 +582,18 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     head();
     mark();
   }
+  /** The waves stand as high as their sound is loud, also while a volume is being changed. */
+  function waves() {
+    for (const el of rows.querySelectorAll('.wave')) {
+      const { kind, id } = el.dataset, x = lookUp({ kind, id: Number(id) }), sound = kind === 'audio' ? x?.audio : x?.audio[kind];
+      if (!sound) continue;
+      const level = sound.volume * (kind === 'audio' ? 1 : edit.volume[kind]);
+      el.style.setProperty('--loud', level.toFixed(3));
+      el.classList.toggle('silent', isSilent(sound) || !level);
+    }
+  }
   function mark() {
+    waves();
     const chosen = new Set(selection().map((p) => `${p.kind} ${p.id ?? ''}`));
     for (const el of rows.querySelectorAll('.piece')) el.setAttribute('aria-pressed', String(chosen.has(`${el.dataset.kind} ${el.dataset.id}`)));
     for (const k of ['pc', 'mic']) {
@@ -573,6 +604,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     removeButton.disabled = rippleButton.disabled = !picked;
     arrangeButton.disabled = !selection().some((p) => p.kind === 'layer' || p.kind === 'text');
     rippleSwitch.firstChild.checked = rippling;
+    magnetSwitch.firstChild.checked = settings().magnet;
     clearButton.hidden = !span();
     undoButton.disabled = !undo.length;
     redoButton.disabled = !redo.length;
@@ -580,7 +612,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
   function pick(next, others = []) {
     picked = next;
     also = { of: next, list: others };
-    const home = { text: ['text'], paint: ['paint'], pc: ['sound', 'clean'], mic: ['sound', 'clean'], audio: ['sound', 'clean'], layer: ['sound', 'clean'], clip: ['sound', 'clean', 'frame'] }[next?.kind];
+    const home = { text: ['text'], paint: ['paint'], pc: ['sound'], mic: ['sound'], audio: ['sound'], layer: ['sound', 'frame'], clip: ['sound', 'frame'] }[next?.kind];
     if (home && !home.includes(tab)) setTab(home[0]);
     mark();
   }
@@ -591,11 +623,16 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
   const everyPiece = () => [...rows.querySelectorAll('.piece')];
 
   const timeAt = (e) => (e.clientX - lane.getBoundingClientRect().left) / pps();
-  /** Pulls a time onto the playhead or a cut when it is within a few pixels of one. */
-  function snap(at) {
-    const near = [0, t, total(), ...edit.markers.map((m) => m.at), ...cutsOf(edit.clips)].find((x) => Math.abs(x - at) * pps() < 7);
-    return near ?? at;
-  }
+  const nearest = (at, places) => {
+    const best = settings().magnet ? places.reduce((a, b) => (Math.abs(b - at) < Math.abs(a - at) ? b : a)) : Infinity;
+    return Math.abs(best - at) * pps() < 7 ? best : at;
+  };
+  /** With the magnet on, pulls a time onto the playhead or a cut when it is within a few pixels of one. */
+  const snap = (at) => nearest(at, [0, resting ?? t, total(), ...edit.markers.map((m) => m.at), ...cutsOf(edit.clips)]);
+  /** The same for the playhead itself, which also catches on the ends of layers and on the in and out points. */
+  const snapHead = (at) => { const s = span(); return nearest(at, [0, total(), ...(s ? [s.start, s.end] : []), ...edit.markers.map((m) => m.at), ...cutsOf(edit.clips), ...[...edit.layers, ...edit.audios, ...edit.texts].flatMap((x) => { const g = range(x); return [g.at, g.at + g.len]; })]); };
+  /** Puts the playhead back where it was before an edge was dragged. */
+  const rest = () => { if (resting !== null) { t = clamp(resting, 0, total()); resting = null; } };
   const act = (id, label) => ({ label, hint: keyOf(id, settings().shortcuts), run: DO[id] });
   /** A right click selects what is under it, unless that is part of the selection already. */
   scroller.oncontextmenu = (e) => {
@@ -608,7 +645,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     if (!isPicked(pickedFrom(el))) pick(pickedFrom(el));
     const list = selection(), sound = heard(), onTop = list.some((p) => p.kind === 'layer' || p.kind === 'text');
     openMenu(e, [...(list.length > 1 ? [`${list.length} selected`] : []),
-      ...(list.some((p) => PART[p.kind] || p.kind === 'layer' || p.kind === 'audio') ? [act('split', 'Split at the playhead')] : []),
+      ...(list.some((p) => PART[p.kind] || p.kind === 'layer' || p.kind === 'audio') ? [act('split', 'Split at the playhead'), act('splitAll', 'Split every track')] : []),
       ...(sound ? [act('mute', sound.sounds.every((s) => s.muted) ? 'Unmute' : 'Mute')] : []),
       ...(onTop ? [null, act('toFront', 'Bring to front'), act('forward', 'Bring forward'), act('backward', 'Send backward'), act('toBack', 'Send to back')] : []), null,
       act('remove', 'Delete'), act('rippleRemove', 'Ripple delete')]);
@@ -620,25 +657,26 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     if (playing) setPlaying(false);
     if (inout) {
       const s = span();
+      resting = t;
       return drag(scroller, e, (m) => {
         const at = snap(timeAt(m));
         edit.span = inout === 'in' ? { in: clamp(at, 0, s.end - MIN_CLIP), out: s.end } : { in: s.start, out: clamp(at, s.start + MIN_CLIP, total()) };
         drawTimeline();
         seek(edit.span[inout]);
         dimensions();
-      }, () => commit());
+      }, () => { rest(); commit(); });
     }
     const adding = e.ctrlKey || e.metaKey || e.shiftKey;
     if (!el && e.target.closest('.ruler')) {
       document.activeElement?.blur();
-      seek(timeAt(e));
-      return drag(scroller, e, (m) => seek(timeAt(m)), () => {});
+      seek(snapHead(timeAt(e)));
+      return drag(scroller, e, (m) => seek(snapHead(timeAt(m))), () => {});
     }
     if (!el) { // from an empty place a frame selects everything it touches
       document.activeElement?.blur();
       const before = selection(), base = adding ? before : [];
       return selectFrame(scroller, e, everyPiece(), (hit) => pickThese(hit ? [...base, ...hit.map(pickedFrom).filter((p) => !base.some((x) => same(x, p)))] : before),
-        () => { if (!adding) pick(null); seek(timeAt(e)); });
+        () => { if (!adding) pick(null); });
     }
     const me = pickedFrom(el), { kind } = me, x0 = e.clientX, side = e.target.dataset?.side;
     if (adding && !side) { // one more, or one less
@@ -647,10 +685,10 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     }
     if (isPicked(me)) pick(me, selection().filter((p) => !same(p, me))); else pick(me);
     el.focus({ preventScroll: true });
-    const alone = (u) => { pick(me); seek(timeAt(u)); }; // a plain click ends with only this one
+    const alone = () => pick(me); // a plain click ends with only this one. The playhead stays where it is
     if (PART[kind]) return side ? trimMain(e, me, side, x0) : kind === 'clip' && !el.matches('.gap') ? moveMain(e, el, me, x0, alone) : drag(scroller, e, () => {}, alone);
     if (selection().length > 1 && !side) return moveOver(e, selection().filter((p) => !PART[p.kind]), kind, null, x0, alone);
-    if (kind === 'marker') return moveOver(e, [me], kind, null, x0, () => { seek(find(kind).at); comment(me.id); });
+    if (kind === 'marker') return moveOver(e, [me], kind, null, x0, () => comment(me.id));
     moveOver(e, [me], kind, side, x0, alone);
   };
   /**
@@ -664,6 +702,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     const o = { ...rules(base), duration: infos.get(base.clips[run.from].name).duration };
     let moved = false;
     scale = pps(); // hold the zoom still while an edge moves
+    resting = t;
     drag(scroller, e, (m) => {
       if (!moved && Math.abs(m.clientX - x0) < 3) return;
       moved = true;
@@ -682,7 +721,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
       drawTimeline();
       const r = runOf(edit.clips, PART[picked.kind], picked.id);
       if (r) seek(startOf(edit.clips, side === 'end' ? r.to + 1 : r.from) - (side === 'end' ? 0.02 : 0));
-    }, () => { scale = null; if (moved) commit(); else drawTimeline(); });
+    }, () => { scale = null; rest(); if (moved) commit(); else drawTimeline(); });
   }
   /** What moves along when the main row gets shorter or longer. */
   const onTopOf = (x) => [...x.layers, ...x.audios, ...x.texts, ...x.markers, ...(x.paint ? [x.paint] : [])];
@@ -744,7 +783,14 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     e.preventDefault();
     setZoom(zoom * (e.deltaY < 0 ? 1.25 : 0.8));
   }, { passive: false });
-  function setZoom(z) { zoom = clamp(z, 1, 40); zoomSlider.value = Math.log2(zoom); drawTimeline(); }
+  /** Zooms around the playhead when it is in sight, otherwise around the middle. */
+  function setZoom(z) {
+    const wide = scroller.clientWidth, at = t * pps() - scroller.scrollLeft, still = at >= 0 && at <= wide ? at : wide / 2, moment = (scroller.scrollLeft + still) / pps();
+    zoom = clamp(z, 1, 40);
+    zoomSlider.value = Math.log2(zoom);
+    drawTimeline();
+    scroller.scrollLeft = moment * pps() - still;
+  }
   let lastWidth = 0;
   new ResizeObserver(() => {
     if (closed || scroller.clientWidth === lastWidth) return; // height alone changes nothing here, and redrawing would drop an edge being dragged
@@ -781,6 +827,35 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     const d = dialog('Save a copy as a project', h('form', { onsubmit: run }, input), [h('button', { onclick: () => d.close() }, 'Cancel'), h('button.primary', { onclick: run }, 'Save')]);
     input.select();
   }
+  // Every few minutes, when something changed, a copy is kept that can be gone back to.
+  let kept = saved, keptAt = Date.now();
+  async function keepCopy() {
+    const now = saved;
+    await ask('keepVersion', { name, edit: now });
+    kept = now;
+    keptAt = Date.now();
+  }
+  const copyTimer = setInterval(() => {
+    const every = settings().autosave;
+    if (!every || saved === kept || Date.now() - keptAt < every * 60000) return;
+    keptAt = Date.now(); // when it fails, the next try is a whole turn later
+    keepCopy().catch((e) => notify(`A copy of this edit could not be kept. ${e.message}`));
+  }, 5000);
+  const versionsButton = h('button', { title: 'Go back to an earlier copy of this edit', 'aria-haspopup': 'menu', onclick: async () => {
+    const list = await attempt(ask('versions', name)), every = settings().autosave;
+    if (!list) return;
+    const said = (ms) => new Date(ms).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    openMenu(versionsButton, [{ label: 'Keep a copy now', run: () => attempt(saveNow().then(keepCopy).then(() => notify('Copy kept'))) }, null,
+      list.length ? 'Go back to' : 'No copies yet', ...list.slice(0, 15).map((v) => ({ label: said(v.modified), run: () => attempt(goBack(v)) })), null,
+      { label: every ? `Copies are kept every ${every} minutes` : 'Timed copies are off', hint: 'Change', run: controls }]);
+  } }, 'Versions');
+  async function goBack({ id, modified }) {
+    if (exporting) throw new Error('Wait for the export to finish first.');
+    if (!await saveNow()) return;
+    await ask('restoreVersion', { name, id });
+    await open(name);
+    notify(`This is the copy of ${new Date(modified).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. How it was before is kept under Versions too.`);
+  }
   const later = () => { touched = true; status.textContent = 'Saving'; clearTimeout(timer); timer = setTimeout(store, 500); };
   function refresh() {
     if (picked && !find(picked.kind)) picked = null;
@@ -796,6 +871,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
   /** `quiet` changes (loudness, looks) keep playing; anything else redraws the timeline. */
   function commit({ quiet = false } = {}) {
     settle();
+    tint();
     undo.push(saved);
     redo = [];
     saved = structuredClone(edit);
@@ -821,15 +897,15 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     if (!piece) return notify('Select a clip, a layer or a piece of sound first.');
     setMuted(piece.sounds, piece.sounds.some((s) => !s.muted));
   }
-  /** Cuts at the playhead: the selected layers there, or else the clip with all of its parts. */
-  function split() {
-    const inside = (x) => t - x.at >= MIN_CLIP && x.at + clipLength(x) - t >= MIN_CLIP, over = selection().filter((p) => p.kind === 'layer' || p.kind === 'audio');
+  /** Cuts at the playhead. Only what is selected is cut: layers, or the picture or a sound of the main row. With nothing selected, or with `every`, the clip there is cut with all of its parts. */
+  function split(every = false) {
+    const inside = (x) => t - x.at >= MIN_CLIP && x.at + clipLength(x) - t >= MIN_CLIP, all = every || !selection().some((p) => p.kind === 'layer' || p.kind === 'audio' || PART[p.kind]), over = all ? [] : selection().filter((p) => p.kind === 'layer' || p.kind === 'audio');
     if (over.length) {
       const now = [];
       for (const p of over) {
         const list = edit[listOf[p.kind]], x = lookUp(p);
         if (!inside(x)) continue;
-        const cut = x.start + t - x.at, rest = { ...structuredClone(x), id: ++ids, start: cut, at: t, audio: { ...x.audio, fadeIn: 0 } };
+        const cut = x.start + t - x.at, rest = { ...structuredClone(x), id: ++ids, start: cut, at: t, tint: undefined, audio: { ...x.audio, fadeIn: 0 } };
         x.end = cut;
         x.audio.fadeOut = 0;
         list.splice(list.indexOf(x) + 1, 0, rest);
@@ -840,12 +916,13 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
       also = { of: picked, list: now.slice(1) };
       return commit();
     }
-    const i = edit.clips.findIndex((c, k) => c.soft && Math.abs(startOf(edit.clips, k) - t) < MIN_CLIP);
-    if (i > 0) { edit.clips[i].soft = false; picked = { kind: 'clip', id: edit.clips[i].id }; return commit(); } // one part ended here already
-    const next = current().gap ? edit.clips : splitAt(edit.clips, t, ++ids);
-    if (next === edit.clips) return notify('Move the playhead into the middle of a clip to split it.');
-    edit.clips = structuredClone(next).map((c) => (c.id === ids ? { ...c, soft: false } : c));
-    picked = { kind: holds(edit.clips.find((c) => c.id === ids), 'video') ? 'clip' : 'pc', id: ids };
+    const chosen = [...new Set(selection().map((p) => p.kind))].filter((k) => PART[k]);
+    const made = cutAt(edit.clips, t, all ? Object.values(PART) : chosen.map((k) => PART[k]), () => ++ids);
+    if (!made) return notify(all ? 'Move the playhead into the middle of a clip to split it.' : 'Move the playhead into the middle of what is selected to split it.');
+    edit.clips = tidy(structuredClone(made.clips), rules());
+    const now = all ? [] : chosen.filter((k) => made.parts.includes(PART[k])).map((kind) => ({ kind, id: made.id })); // the piece after the cut, so the next cut goes on in it
+    picked = now[0] ?? null;
+    also = { of: picked, list: now.slice(1) };
     commit();
   }
   /** Takes out what sits on top. */
@@ -954,7 +1031,9 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
   }
   async function addClips() {
     const names = await pickMedia('Add clips', 'Add to timeline');
-    if (!names) return;
+    if (names) await putClips(names);
+  }
+  async function putClips(names) {
     for (const n of names) {
       await learn(n);
       const i = infos.get(n);
@@ -982,7 +1061,9 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
   async function addAudio() {
     const names = await pickMedia('Add an audio layer', 'Add layer', { single: true, kinds: ['audio', 'video'] });
     if (!names) return;
-    const [n] = names;
+    await putAudio(names[0]);
+  }
+  async function putAudio(n) {
     await learnSound(n);
     const at = startHere();
     edit.audios.push({ id: ++ids, name: n, start: 0, end: Math.min(infos.get(n).duration, total() - at), at, audio: { ...SOUND } });
@@ -1056,6 +1137,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     [['toFront', 'Bring to front'], ['forward', 'Bring forward'], ['backward', 'Send backward'], ['toBack', 'Send to back']].map(([id, label]) => ({ label, hint: keyOf(id, settings().shortcuts), run: DO[id] }))) }, 'Arrange');
   let rippling = settings().ripple;
   const setRipple = (on) => { rippling = on; mark(); set('ripple', on); };
+  const magnetSwitch = tip('magnet', 'When on, the playhead and what you drag catch on cuts, markers and ends', toggle('Magnet', settings().magnet, (v) => set('magnet', v)));
   const rippleSwitch = tip('ripple', 'When on, trimming the picture trims the whole clip and closes up. When off, it leaves a gap and the sound plays on', toggle('Ripple', rippling, setRipple));
   const muteButton = tip('mute', 'Mute or unmute the selected sound', h('button', { onclick: muteSelected }, 'Mute'));
   const clearButton = tip('clearInOut', 'Export the whole timeline again', h('button', { onclick: clearEnds }, 'Clear'));
@@ -1076,13 +1158,16 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
 
   // Sound: whole tracks, then the selected piece. A selected clip changes both of its tracks together.
   const trackSliders = { pc: 'Desktop', mic: 'Microphone' };
-  for (const k of ['pc', 'mic']) trackSliders[k] = slider(`${trackSliders[k]} volume`, { max: 2, step: 0.05, get: () => edit.volume[k], set: (v) => { edit.volume[k] = v; } });
+  for (const k of ['pc', 'mic']) trackSliders[k] = slider(`${trackSliders[k]} volume`, { max: 2, step: 0.01, get: () => edit.volume[k], set: (v) => { edit.volume[k] = v; waves(); } });
   const silent = hint('These clips have no sound.');
   /** The sounds of what is selected, each as the stretches it plays in: [{ audio, len }, ...]. */
   const soundsOf = (p) => {
     if (p.kind === 'layer' || p.kind === 'audio') { const x = lookUp(p); return [[{ audio: x.audio, len: clipLength(x) }]]; }
-    const clips = runFor(p)?.filter((c) => !c.gap) ?? [];
-    return clips.length ? (p.kind === 'clip' ? ['pc', 'mic'] : [p.kind]).map((k) => clips.map((c) => ({ audio: c.audio[k], len: clipLength(c) }))) : [];
+    // The sound under a picture may play on past it. It is one piece, so it changes as one.
+    return (p.kind === 'clip' ? ['pc', 'mic'] : [p.kind]).flatMap((k) => {
+      const found = new Map((runFor(p) ?? []).map((c) => runOf(edit.clips, k, c.id)).filter(Boolean).map((r) => [r.from, r]));
+      return [...found.values()].map((r) => edit.clips.slice(r.from, r.to + 1).map((c) => ({ audio: c.audio[k], len: clipLength(c) })));
+    });
   };
   const NAMES = { clip: 'Selected clip', pc: 'Selected desktop sound', mic: 'Selected microphone', layer: 'Selected layer', audio: 'Selected audio' };
   const heard = () => {
@@ -1094,10 +1179,10 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     get: () => { const play = heard()?.plays[0]; return play?.at(key === 'fadeOut' ? -1 : 0).audio[key] ?? 0; },
     set: (v) => { // a fade belongs to the end of a sound, also where that plays through more than one clip
       const { plays, sounds } = heard();
-      if (key === 'volume') for (const s of sounds) s.volume = v;
+      if (key === 'volume') { for (const s of sounds) s.volume = v; waves(); }
       else for (const play of plays) { const { audio, len } = play.at(key === 'fadeOut' ? -1 : 0); audio[key] = Math.min(v, len); }
     } });
-  const pieceSliders = [pieceSlider('Volume', 'volume', { max: 2, step: 0.05 }), pieceSlider('Fade in', 'fadeIn', { max: 5, step: 0.1, show: seconds }), pieceSlider('Fade out', 'fadeOut', { max: 5, step: 0.1, show: seconds })];
+  const pieceSliders = [pieceSlider('Volume', 'volume', { max: 2, step: 0.01 }), pieceSlider('Fade in', 'fadeIn', { max: 5, step: 0.1, show: seconds }), pieceSlider('Fade out', 'fadeOut', { max: 5, step: 0.1, show: seconds })];
   // Taking out noise and making a voice clearer. For a clip this goes for both of its tracks.
   const sound = () => heard()?.sounds[0];
   const setSound = (key) => (v) => { for (const s of heard().sounds) s[key] = v; commit({ quiet: true }); };
@@ -1110,7 +1195,7 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     commit({ quiet: true });
     notify('Every clip now has the same noise removal and voice setting');
   } }, 'Use on every clip');
-  const cleanBox = h('div.group', {}, h('span', {}, 'Remove background noise'), cleanPick, enhanceToggle, cleanNote, everyClip);
+  const cleanBox = h('div.group', {}, h('h3', {}, 'Clean'), h('span', {}, 'Remove background noise'), cleanPick, enhanceToggle, cleanNote, everyClip);
   /** How far the cleaned copies of what is selected are: 'working', 'failed' or 'ready'. Asking for one starts it. */
   function cleanState() {
     const states = heard().who.flatMap((p) => (runFor(p) ?? [lookUp(p)]).flatMap((piece) => tracksOf(piece.name).flatMap((track, i) =>
@@ -1119,17 +1204,14 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
   }
   function syncClean() {
     const s = sound();
-    cleanTitle.textContent = heard()?.title ?? 'Selected piece';
     cleanBox.hidden = !s;
-    cleanHint.hidden = !!s;
     if (!s) return;
     enhanceToggle.firstChild.checked = !!s.enhance;
     cleanPick.sync();
     cleanNote.textContent = isCleaned(s) ? { working: 'Working on the sound. You hear the original until it is ready.', ready: 'Ready. Play to hear it. The original file is not changed.', failed: 'This sound could not be cleaned. It plays as it is.' }[cleanState()] : 'Light to Strong learn a steady noise, such as a fan or hiss, from a quiet moment. Voice only also turns down keys and clicks, but music and game sound with them.';
     everyClip.hidden = edit.clips.length < 2 || !PART[heard().who[0].kind];
   }
-  const pieceTitle = h('h3'), pieceBox = h('div.group', {}, pieceSliders), pieceHint = hint('Select a clip, or one piece of sound, to change its volume, fade it or mute it.');
-  const cleanTitle = h('h3'), cleanHint = hint('Select a clip, or one piece of sound, to take out background noise or make a voice clearer.');
+  const pieceTitle = h('h3'), pieceBox = h('div.group', {}, pieceSliders), pieceHint = hint('Select a clip, or one piece of sound, to change its volume, fade it, mute it, take out background noise or make a voice clearer.');
 
   const layerSize = slider('Layer size', { min: 0.05, max: 1.5, step: 0.01, get: () => find('layer')?.w ?? 0, set: (v) => { find('layer').w = v; } });
 
@@ -1196,10 +1278,9 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
     frame: h('div.options', {}, layerSize, ratioPick, fitPick, previewBox),
     text: h('div.options', {}, textHint, textBox, tip('addText', 'Add text', h('button', { onclick: addText }, 'Add text'))),
     paint: h('div.options', {}, paintTool, paintShape, paintColor, paintSize, paintClear, hint('Draw on the picture. Hold Shift for circles, squares and straight lines. Annotations are one layer above everything else. Its bar in the timeline sets when it shows.'), hint('The ring shows the brush size. Change it on the picture: hold Shift and turn the wheel, or drag sideways with the right mouse button.')),
-    sound: h('div.options', {}, trackSliders.pc, trackSliders.mic, silent, pieceTitle, pieceBox, pieceHint),
-    clean: h('div.options', {}, cleanTitle, cleanBox, cleanHint),
+    sound: h('div.options.sound', {}, trackSliders.pc, trackSliders.mic, silent, pieceTitle, pieceBox, cleanBox, pieceHint),
   };
-  const tabs = choices('Panel', [['frame', 'Frame'], ['text', 'Text'], ['paint', 'Annotate'], ['sound', 'Sound'], ['clean', 'Clean']], () => tab, (v) => setTab(v));
+  const tabs = choices('Panel', [['frame', 'Frame'], ['text', 'Text'], ['paint', 'Annotate'], ['sound', 'Sound']], () => tab, (v) => setTab(v));
   function setTab(next) {
     const was = finished();
     tab = next;
@@ -1223,13 +1304,13 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
   const timelineEdge = resizable(tracks, 'timeline', rowHeights);
   host.append(
     h('div.editor-bar', {}, iconButton('back', 'Back to library', back), h('h1', {}, plain(name)), h('span.grow'),
-      status, tip('saveProject', 'Save a copy as a project', wordButton('Save as project', '', saveProject)), guidesButton, undoButton, redoButton),
+      status, versionsButton, tip('saveProject', 'Save a copy as a project', wordButton('Save as project', '', saveProject)), guidesButton, undoButton, redoButton),
     dockable('video', area, aside),
     h('div.timeline', {}, timelineEdge, h('div.transport', {}, playButton, timeText,
-      tip('split', 'Split at the playhead', h('button', { onclick: split }, 'Split')), removeButton, rippleButton, muteButton, arrangeButton, rippleSwitch,
+      tip('split', 'Split what is selected at the playhead. With nothing selected, every track is split', h('button', { onclick: () => split() }, 'Split')), removeButton, rippleButton, muteButton, arrangeButton, rippleSwitch, magnetSwitch,
       h('span.gap'), tip('setIn', 'Start the export here', h('button', { onclick: () => setEnd('in') }, 'In')), tip('setOut', 'End the export here', h('button', { onclick: () => setEnd('out') }, 'Out')), clearButton,
       tip('marker', 'Mark this moment', h('button', { onclick: addMarker }, 'Marker')), h('span.gap'),
-      h('button', { onclick: () => attempt(addClips()) }, 'Add clips'), h('span.grow'), h('label.zoom', {}, 'Zoom', zoomSlider)), h('div.deck', {}, tracks, loud.el)));
+      h('button', { onclick: () => attempt(addClips()) }, 'Add clips'), h('span.grow'), h('label.zoom', { title: 'Zoom the timeline' }, zoomSlider), tip('controls', 'Editing settings and shortcuts', iconButton('settings', 'Editing settings and shortcuts', controls))), h('div.deck', {}, tracks, loud.el)));
 
   const step = (by) => { if (playing) setPlaying(false); seek(t + by); };
   const nudge = (by) => { if (tab === 'paint') setBrush(brush.size + by); };
@@ -1238,28 +1319,33 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
   const DO = {
     undo: () => travel(undo, redo), redo: () => travel(redo, undo), remove, rippleRemove, selectAll: pickEverything, ripple: () => setRipple(!rippling),
     toFront: () => order('front'), forward: () => order('forward'), backward: () => order('backward'), toBack: () => order('back'), earlier: () => shiftPicked(-1), later: () => shiftPicked(1),
-    play: () => setPlaying(!playing), frameBack: () => step(-1 / 30), frameOn: () => step(1 / 30), secondBack: () => step(-1), secondOn: () => step(1),
-    start: () => step(-t), end: () => step(total() - t), cutBack: () => jump(cuts(), -1), cutOn: () => jump(cuts(), 1), zoomIn: () => setZoom(zoom * 1.25), zoomOut: () => setZoom(zoom * 0.8),
-    split, setIn: () => setEnd('in'), setOut: () => setEnd('out'), clearInOut: clearEnds, marker: addMarker,
+    play: () => setPlaying(!playing), playOn: () => setPlaying(!playing || way < 0), playBack: () => setPlaying(!playing || way > 0, -1), frameBack: () => step(-1 / 30), frameOn: () => step(1 / 30), secondBack: () => step(-1), secondOn: () => step(1),
+    start: () => step(-t), end: () => step(total() - t), cutBack: () => jump(cuts(), -1), cutOn: () => jump(cuts(), 1), zoomIn: () => setZoom(zoom * 1.25), zoomOut: () => setZoom(zoom * 0.8), zoomAll: () => setZoom(1), magnet: () => set('magnet', !settings().magnet), controls,
+    split: () => split(), splitAll: () => split(true), setIn: () => setEnd('in'), setOut: () => setEnd('out'), clearInOut: clearEnds, marker: addMarker,
     markerBack: () => jump(edit.markers.map((m) => m.at), -1), markerOn: () => jump(edit.markers.map((m) => m.at), 1),
     addClips: () => attempt(addClips()), addVideo: () => attempt(addLayer()), addAudio: () => attempt(addAudio()), addText, mute: muteSelected, mutePc: () => mute('pc'), muteMic: () => mute('mic'),
-    tabFrame: () => setTab('frame'), tabText: () => setTab('text'), tabPaint: () => setTab('paint'), tabSound: () => setTab('sound'), tabClean: () => setTab('clean'),
+    tabFrame: () => setTab('frame'), tabText: () => setTab('text'), tabPaint: () => setTab('paint'), tabSound: () => setTab('sound'),
     brush: () => useTool('brush'), shape: () => useTool('shape'), eraser: () => useTool('eraser'), thinner: () => nudge(-0.004), thicker: () => nudge(0.004),
     grid: () => showGuide('grid'), safe: () => showGuide('safe'), centre: () => showGuide('centre'), snap: () => showGuide('snap'),
     save: async () => { if (await saveNow()) notify('Saved'); }, saveProject, export: runExport, exportFrame: () => frameButton.click(),
   };
+  const AGAIN = new Set(['undo', 'redo', 'frameBack', 'frameOn', 'secondBack', 'secondOn', 'cutBack', 'cutOn', 'markerBack', 'markerOn', 'zoomIn', 'zoomOut', 'earlier', 'later', 'thinner', 'thicker']);
   const keys = (e) => {
     if (document.querySelector('dialog[open]') || e.target.closest('.menu')) return;
     const combo = comboOf(e), id = actionFor(combo, 'video', settings().shortcuts)?.id ?? (combo === 'Backspace' ? 'remove' : combo === 'Ctrl+Shift+Z' ? 'redo' : null);
     if (!id) return;
     const typing = e.target.matches('input:not([type=checkbox], [type=range]), textarea, select');
     if (typing && !(e.ctrlKey && ['save', 'saveProject', 'export', 'exportFrame'].includes(id))) return;
-    if (/^(Space|Enter)$/.test(combo) && e.target.matches('button, input')) return; // these press the button
+    if (/^(Space|Enter)$/.test(combo) && e.target.matches('button, input:not([type=range])')) return; // these press the button
     if (e.target.matches('[type=range]') && /^(Shift\+)?(Left|Right|Up|Down|Home|End)$/.test(combo)) return;
     e.preventDefault();
+    if (e.repeat && !AGAIN.has(id)) return; // held down, a key must not delete or switch over and over
     DO[id]();
   };
   addEventListener('keydown', keys);
+  // A button that was clicked lets go of the keyboard, so that the next Space is the shortcut and not another press of the button.
+  host.addEventListener('click', (e) => { const el = document.activeElement; if (e.detail && host.contains(el) && el.matches('button, input[type=checkbox], input[type=range]')) el.blur(); });
+  tracks.classList.toggle('tinted', settings().pieceColors);
   setTab('frame');
   refresh();
   fit();
@@ -1267,9 +1353,23 @@ export async function openVideoEditor(host, name, { back, open, settings, set })
   return {
     save: saveNow,
     /** Settings changed: keys, guides or where exports go. */
-    settings() { tips.forEach((f) => f()); saveToPick.sync(); },
+    settings() {
+      tips.forEach((f) => f());
+      saveToPick.sync();
+      rippling = settings().ripple;
+      tracks.classList.toggle('tinted', settings().pieceColors);
+      mark();
+    },
+    /** Puts files that were just imported on the timeline: videos after the others, sounds as layers. Returns those it has no place for. */
+    async take(names) {
+      const videos = names.filter((n) => /\.(mp4|mov|webm)$/i.test(n)), sounds = names.filter((n) => /\.(mp3|wav|m4a|ogg|opus|flac)$/i.test(n));
+      if (videos.length) await putClips(videos);
+      for (const n of sounds) await putAudio(n);
+      return names.filter((n) => !videos.includes(n) && !sounds.includes(n));
+    },
     async close() {
       closed = true;
+      clearInterval(copyTimer);
       removeEventListener('keydown', keys);
       if (exporting) await ask('cancelExport');
       player.destroy();

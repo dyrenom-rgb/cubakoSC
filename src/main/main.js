@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import koffi from 'koffi';
 import { exportArgs, pickEncoder, run } from './ffmpeg.js';
-import { AUDIO_EXTENSIONS, Library, VIDEO_EXTENSIONS, eachOf } from './library.js';
+import { AUDIO_EXTENSIONS, isMedia, Library, VIDEO_EXTENSIONS, eachOf } from './library.js';
 import { Recorder } from './recorder.js';
 import { activeWindow, grabScreen } from './screenshot.js';
 import { listScreens } from './screens.js';
@@ -48,6 +48,20 @@ async function exportFile(label, ext, dir, used = []) {
   // Writing over a video that this timeline is made of would destroy the original.
   if (used.some((n) => path.resolve(library.file(n)).toLowerCase() === path.resolve(file).toLowerCase())) throw new Error('That file is part of this work. Choose another name, so the original is kept.');
   return file;
+}
+/** Brings in files and folders dropped on the window. A folder gives what is directly in it. What is from the library already stays as it is. */
+async function takeIn(paths) {
+  const files = [], names = [], failed = [], own = [...library.dirs, DRAGGED].map((d) => path.resolve(d).toLowerCase());
+  const mine = (f) => { const dir = path.dirname(path.resolve(f)).toLowerCase(); return own.includes(dir) || dir.startsWith(own.at(-1) + path.sep); };
+  for (const p of paths) {
+    if (typeof p !== 'string' || !path.isAbsolute(p) || mine(p)) continue;
+    const s = await fs.stat(p).catch(() => null);
+    if (s?.isDirectory()) files.push(...(await fs.readdir(p, { withFileTypes: true })).filter((e) => e.isFile() && isMedia(e.name)).map((e) => path.join(p, e.name)));
+    else if (s?.isFile() && isMedia(p)) files.push(p);
+    else failed.push(path.basename(p));
+  }
+  for (const f of files) try { names.push(await library.import(f)); } catch (e) { console.error('Import failed:', e.message); failed.push(path.basename(f)); }
+  return { names, failed };
 }
 let keyErrors = [];
 let quitting = false;
@@ -588,6 +602,9 @@ const requests = {
   recentEdits: async () => (await library.edits()).slice(0, 8).map(({ name, modified }) => ({ name, modified })),
   loadEdit: (name) => library.loadEdit(name),
   saveEdit: ({ name, edit, look }) => library.saveEdit(name, edit, look),
+  versions: (name) => library.versions(name),
+  keepVersion: ({ name, edit }) => library.keepVersion(name, edit),
+  restoreVersion: ({ name, id }) => library.restoreVersion(name, id),
   exportVideo,
   cancelExport: () => exporting?.abort(),
   saveImage: async ({ bytes, ext, frame, from }) => {
@@ -651,6 +668,10 @@ function start() {
       console.error(name, err);
       return { error: err.message };
     }
+  });
+  ipcMain.handle('dropped', async (e, paths) => {
+    if (!own(e.sender) || !Array.isArray(paths)) return { error: 'Not allowed' };
+    try { return { value: await takeIn(paths) }; } catch (err) { console.error('dropped', err); return { error: err.message }; }
   });
   ipcMain.on('drag', (e, names, picture) => { if (own(e.sender)) try { dragOut(e.sender, names, picture); } catch (err) { complain(err); } });
   ipcMain.on('samples', (e, data) => recorder.onSamples(e.sender, data));

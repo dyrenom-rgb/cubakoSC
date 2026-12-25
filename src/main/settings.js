@@ -31,6 +31,9 @@ const VALID = {
   guides: (v) => v && ['grid', 'safe', 'centre', 'snap'].every((k) => typeof v[k] === 'boolean'),
   gpuVideo: (v) => typeof v === 'boolean',
   ripple: (v) => typeof v === 'boolean',
+  magnet: (v) => typeof v === 'boolean',
+  pieceColors: (v) => typeof v === 'boolean',
+  autosave: (v) => [0, 5, 10, 15, 30, 60].includes(v),
   saveShots: (v) => typeof v === 'boolean',
   dragMove: (v) => typeof v === 'boolean',
   swatches: (v) => Array.isArray(v) && v.length <= 12 && v.every((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/.test(c)),
@@ -79,6 +82,9 @@ export function loadSettings() {
     imageType: 'png', // what edited pictures are saved and dragged out as
     guides: { grid: false, safe: false, centre: false, snap: true },
     ripple: true, // trimming a picture closes the gap it leaves
+    magnet: true, // the playhead and what is dragged on the timeline catch on cuts
+    pieceColors: true, // every cut piece has its own colour on the timeline
+    autosave: 10, // minutes between the copies kept of an edit, 0 for none
     gpuVideo: true, // off: the processor plays videos, from the next start
     dragMove: false, // on: files dragged into a folder leave the library
     saveShots: true, // off: screenshots are only copied

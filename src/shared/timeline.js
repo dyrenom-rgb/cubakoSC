@@ -1,7 +1,8 @@
 // Cutting up the main row. A clip is a picture with its desktop and microphone sound. Each of those parts can be taken out
 // by itself: `off: { video, pc, mic }`. Where nothing is left stands a gap: { id, name, start: 0, end, gap: true }, which keeps its place.
 // `soft` on a clip means nobody cut before it: it had to be split only because one part ends there. The other parts play on as one piece.
-import { clipLength, MIN_CLIP, SOUND, startOf, totalLength } from './geometry.js';
+// After a cut through only some of the parts it is a list of the others, those that play on.
+import { clipLength, locate, MIN_CLIP, SOUND, startOf, totalLength } from './geometry.js';
 
 const PARTS = ['video', 'pc', 'mic'], TINY = 1e-4, NEAR = 0.034; // no closer together than about a frame
 
@@ -12,7 +13,10 @@ export const partsOf = (clip, tracks) => ['video', ...tracks].filter((p) => has(
 const turn = (clip, parts, off) => ({ ...clip, off: { ...clip.off, ...Object.fromEntries(parts.map((p) => [p, off])) } });
 const sounds = (clip, change) => ({ ...clip, audio: Object.fromEntries(Object.entries(clip.audio).map(([k, s]) => [k, { ...s, ...change(k, s) }])) });
 const follows = (a, b) => !a.gap && !b.gap && a.name === b.name && Math.abs(a.end - b.start) < TINY;
-const flows = (a, b) => !!b.soft && follows(a, b);
+/** Whether `p` plays on from clip a into clip b without a cut. */
+const joins = (a, b, p) => (b.soft === true || !!b.soft?.includes?.(p)) && follows(a, b);
+/** The same for everything in them. A cut in a part that one of the two does not have is no cut. */
+const flows = (a, b) => b.soft === true ? follows(a, b) : Array.isArray(b.soft) && follows(a, b) && PARTS.every((p) => b.soft.includes(p) || !has(a, p) || !has(b, p));
 const alike = (a, b) => ['pc', 'mic'].every((k) => ['volume', 'muted', 'clean', 'enhance'].every((x) => (a.audio[k][x] || 0) === (b.audio[k][x] || 0)));
 
 /** The clips that together are one piece of `part`: { from, to }, or null when clip `id` has none. A gap counts as a picture. */
@@ -21,8 +25,8 @@ export function runOf(clips, part, id) {
   if (from < 0) return null;
   if (clips[from].gap) return part === 'video' ? { from, to } : null;
   if (!has(clips[from], part)) return null;
-  while (from > 0 && flows(clips[from - 1], clips[from]) && has(clips[from - 1], part)) from--;
-  while (to < clips.length - 1 && flows(clips[to], clips[to + 1]) && has(clips[to + 1], part)) to++;
+  while (from > 0 && joins(clips[from - 1], clips[from], part) && has(clips[from - 1], part)) from--;
+  while (to < clips.length - 1 && joins(clips[to], clips[to + 1], part) && has(clips[to + 1], part)) to++;
   return { from, to };
 }
 /** Every piece of `part`, in order. */
@@ -66,6 +70,21 @@ function part(clips, at, newId) {
   const c = clips[i], cut = c.start + at - startOf(clips, i);
   return clips.toSpliced(i, 1, sounds({ ...c, end: cut }, () => ({ fadeOut: 0 })), sounds({ ...c, id: newId(), start: cut, soft: !c.gap }, () => ({ fadeIn: 0 })));
 }
+/**
+ * Cuts `parts` at `at`; what is not in it plays on. Returns { clips, id } with the clip after the cut, or null when none of them
+ * can be cut there. Follow it with `tidy`.
+ */
+export function cutAt(clips, at, parts, newId) {
+  const here = clips[locate(clips, at)?.index], cut = parts.filter((p) => {
+    const r = here && !here.gap && runOf(clips, p, here.id);
+    return r && at - startOf(clips, r.from) >= MIN_CLIP - TINY && startOf(clips, r.to + 1) - at >= MIN_CLIP - TINY;
+  });
+  if (!cut.length) return null;
+  const near = settle(clips, at), next = part(clips, near, newId), i = next.findIndex((_, k) => Math.abs(startOf(next, k) - near) < TINY), c = next[i];
+  if (i < 1) return null;
+  const on = PARTS.filter((p) => !cut.includes(p) && (c.soft === true || c.soft?.includes?.(p)));
+  return { id: c.id, parts: cut, clips: next.with(i, { ...c, tint: undefined, soft: on.some((p) => has(c, p)) && on }) };
+}
 /** The cut nearest to `at`, when it is less than a frame away. */
 const settle = (clips, at) => [...clips.map((_, i) => startOf(clips, i)), totalLength(clips)].find((x) => Math.abs(x - at) <= NEAR) ?? at;
 const clipAt = (clips, at) => clips.find((_, i) => at < startOf(clips, i + 1)) ?? clips.at(-1);
@@ -103,7 +122,7 @@ export function trimPart(clips, p, id, side, by, { duration, newId }) {
       if (!atEnd) i = next.indexOf(c);
       const at = atEnd ? i + 1 : i - 1, right = atEnd ? at : i;
       next = next.with(at, turn(next[at], [p], false));
-      if (alike(next[right - 1], next[right])) next = next.with(right, { ...next[right], soft: true });
+      if (alike(next[right - 1], next[right])) next = next.with(right, { ...next[right], soft: Array.isArray(next[right].soft) ? [...new Set([...next[right].soft, p])] : true });
       left -= clipLength(next[at]);
       edge += atEnd ? clipLength(next[at]) : -clipLength(next[at]);
       i = at;
@@ -173,4 +192,27 @@ export function arrange(list, chosen, way, range) {
     if (to >= 0) next.splice(to, 0, ...next.splice(from, 1));
   }
   return next;
+}
+
+/** How many colours pieces are told apart by. They are in style.css. */
+export const TINTS = 8;
+/** The colour used least, and none of `not` as long as there is another. */
+const freshTint = (used, not = []) => {
+  const count = (k) => used.filter((x) => x === k).length + (not.includes(k) ? 1e6 : 0);
+  return Array.from({ length: TINTS }, (_, k) => k).reduce((a, b) => (count(b) < count(a) ? b : a));
+};
+/** Gives every piece of the main row that has none a colour (`tint`). It stays with the piece wherever that goes. A clip nobody cut has one colour. */
+export function tinted(clips) {
+  const out = [...clips];
+  for (let i = 0; i < out.length; i++) {
+    const c = out[i], before = out[i - 1];
+    if (c.gap) continue;
+    const tint = before && flows(before, c) ? before.tint : c.tint ?? freshTint(out.map((x) => x.tint), [before?.tint, out[i + 1]?.tint]);
+    if (tint !== c.tint) out[i] = { ...c, tint };
+  }
+  return out;
+}
+/** The same for a list of layers, which `used` are the colours of everything else for. */
+export function tintLayers(list, used = []) {
+  for (const x of list) x.tint ??= freshTint([...used, ...list.map((y) => y.tint)]);
 }

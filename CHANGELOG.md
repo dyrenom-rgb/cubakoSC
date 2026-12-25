@@ -2,6 +2,19 @@
 
 Versions follow [Semantic Versioning](https://semver.org). While the first number is 0, anything may still change.
 
+## 0.3.0
+
+- Split cuts only what is selected: a video layer, the picture or one sound. With nothing selected, or with Ctrl+K, it cuts every track.
+- New editing shortcuts: Z and X zoom the timeline out and in, C shows all of it, Q plays backwards, E plays forwards, K plays or pauses, and Space is ripple delete. The eraser moved to Shift+E. Shortcuts you changed yourself stay as they are.
+- The playhead stays where it is when you click or trim a piece. It moves on the ruler.
+- Magnet makes the playhead and what you drag catch on cuts, and can be switched off.
+- Every cut piece and layer has its own colour.
+- Volume moves in steps of 1%, and the waveform grows and shrinks with it.
+- Clean is now part of the Sound tab.
+- A cogwheel on the timeline bar opens the settings and shortcuts for editing.
+- Files, projects and folders can be dropped on the window. They show under Imported, by the folder they came from.
+- A copy of the edit is kept every 5, 10, 15, 30 or 60 minutes, to go back to under Versions.
+
 ## 0.2.1
 
 - Fixed the error "Object has been destroyed", which came up when Windows closed the replay or recording sign while the app was running. The sign now comes back by itself.

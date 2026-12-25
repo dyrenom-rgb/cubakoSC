@@ -13,7 +13,11 @@ const kindOf = (name) => KINDS[path.extname(name).toLowerCase()];
 /** Everything in a timeline that plays a file. */
 const pieces = (edit) => [...edit.clips, ...(edit.layers ?? []), ...(edit.audios ?? [])];
 export const VIDEO_EXTENSIONS = ['mp4', 'mov', 'webm'], AUDIO_EXTENSIONS = ['mp3', 'wav', 'm4a', 'ogg', 'opus', 'flac'];
+/** Everything the library can hold. */
+export const isMedia = (file) => !!kindOf(file);
 const EDIT_FILE = (name) => path.join(app.getPath('userData'), 'edits', `${name}.json`);
+const SOURCES = () => path.join(app.getPath('userData'), 'imported.json');
+const VERSION = /^\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d( \(\d+\))?\.cubakosc$/, KEPT = 30;
 /** A small picture of how an edited picture looks now, for its thumbnail. */
 const LOOK_FILE = (name) => path.join(app.getPath('userData'), 'edits', `${name}.look.jpg`);
 
@@ -30,7 +34,8 @@ export class Library {
     this.dir = dir;
     this.shots = shots;
     this.projects = projects;
-    this.dirs = [...new Set([dir, shots, projects].map((d) => path.resolve(d)))];
+    this.imports = path.join(dir, 'Imported'); // what came from elsewhere, apart from what was captured here
+    this.dirs = [...new Set([dir, shots, projects, this.imports].map((d) => path.resolve(d)))];
     this.cache = path.join(app.getPath('userData'), 'cache');
     this.pending = new Map();
     this.infos = new Map();
@@ -39,6 +44,7 @@ export class Library {
     mkdirSync(dir, { recursive: true });
     mkdirSync(shots, { recursive: true });
     mkdirSync(projects, { recursive: true });
+    mkdirSync(this.imports, { recursive: true });
     mkdirSync(this.cache, { recursive: true });
     mkdirSync(path.dirname(EDIT_FILE('x')), { recursive: true });
   }
@@ -83,12 +89,15 @@ export class Library {
   }
 
   async list() {
+    const sources = await this.sources();
     const names = new Set((await Promise.all(this.dirs.map((d) => fs.readdir(d).catch((e) => { if (d === this.dirs[0]) throw e; return []; })))).flat());
     const items = await Promise.all([...names].map(async (name) => {
       const kind = kindOf(name);
       const s = kind && await fs.stat(this.file(name)).catch(() => null);
       const look = kind === 'image' ? (await fs.stat(LOOK_FILE(name)).catch(() => null))?.mtimeMs : undefined;
-      return s?.isFile() ? { name, kind, size: s.size, modified: s.mtimeMs, look } : null;
+      if (!s?.isFile()) return null;
+      const imported = path.dirname(this.file(name)) === path.resolve(this.imports) || (kind === 'project' && Object.hasOwn(sources, name));
+      return { name, kind, size: s.size, modified: s.mtimeMs, look, imported, source: imported ? sources[name] ?? null : undefined };
     }));
     return items.filter(Boolean).sort((a, b) => b.modified - a.modified);
   }
@@ -107,21 +116,35 @@ export class Library {
     if (next === name) return name;
     const to = path.join(path.dirname(from), path.basename(this.file(next)));
     if (existsSync(this.file(next)) && next.toLowerCase() !== name.toLowerCase()) throw new Error('Another file already has that name.');
-    await fs.rename(from, to);
+    for (let tries = 0; ; tries++) {
+      try { await fs.rename(from, to); break; } catch (e) { // a new file may be held for a moment while its preview is made
+        if (!['EBUSY', 'EPERM'].includes(e.code) || tries > 19) throw e;
+        await new Promise((r) => setTimeout(r, 150));
+      }
+    }
     // Saved timelines refer to clips by name; keep them pointing at the renamed file.
-    for (const { file, edit } of await this.edits()) {
+    for (const { file, edit } of [...await this.edits(), ...await this.allVersions()]) {
       if (!pieces(edit).some((c) => c.name === name) && !edit.crops[name]) continue;
       for (const c of pieces(edit)) if (c.name === name) c.name = next;
       if (edit.crops[name]) { edit.crops[next] = edit.crops[name]; delete edit.crops[name]; }
       await fs.writeFile(file, JSON.stringify(edit));
     }
-    for (const kept of [EDIT_FILE, LOOK_FILE]) if (existsSync(kept(name))) await fs.rename(kept(name), kept(next));
+    for (const kept of [EDIT_FILE, LOOK_FILE, (n) => this.versionFolder(n)]) if (existsSync(kept(name))) await fs.rename(kept(name), kept(next));
+    if (Object.hasOwn(await this.sources(), name)) await this.noteSource((all) => { all[next] = all[name]; delete all[name]; });
     return next;
   }
 
   async trash(name) {
     await shell.trashItem(this.file(name));
     for (const kept of [EDIT_FILE, LOOK_FILE]) await fs.rm(kept(name), { force: true });
+    if (existsSync(this.versionFolder(name))) await shell.trashItem(this.versionFolder(name));
+    if (Object.hasOwn(await this.sources(), name)) await this.noteSource((all) => { delete all[name]; });
+  }
+  /** Every kept copy of every edit. */
+  async allVersions() {
+    const root = path.join(this.projects, 'Autosaves'), files = (await fs.readdir(root, { recursive: true }).catch(() => [])).filter((f) => VERSION.test(path.basename(f)));
+    const read = await Promise.all(files.map(async (f) => { const file = path.join(root, f); try { return { file, edit: JSON.parse(await fs.readFile(file, 'utf8')) }; } catch { return null; } }));
+    return read.filter((e) => Array.isArray(e?.edit?.clips) && e.edit.crops);
   }
 
   /** One name for several files, numbered from the oldest. Numbers that are in use are skipped. */
@@ -197,8 +220,51 @@ export class Library {
   }
 
   async import(source) {
-    const { name, ext } = path.parse(source);
-    return this.create(this.unique(name, ext.toLowerCase(), kindOf(source) === 'project' ? this.projects : this.dir), (tmp) => fs.copyFile(source, tmp));
+    const { name, ext, dir } = path.parse(source);
+    const made = await this.create(this.unique(name, ext.toLowerCase(), kindOf(source) === 'project' ? this.projects : this.imports), (tmp) => fs.copyFile(source, tmp));
+    await this.noteSource((all) => { all[made] = dir; });
+    return made;
+  }
+  /** The folder each imported file came from, by its name in the library. */
+  async sources() {
+    try { const all = JSON.parse(await fs.readFile(SOURCES(), 'utf8')); return all && typeof all === 'object' ? all : {}; } catch { return {}; }
+  }
+  /** One change at a time, so none is lost when several files come in together. */
+  noteSource(change) {
+    this.noting = (this.noting ?? Promise.resolve()).then(async () => {
+      const all = await this.sources();
+      change(all);
+      await fs.writeFile(`${SOURCES()}.part`, JSON.stringify(all));
+      await fs.rename(`${SOURCES()}.part`, SOURCES());
+    }).catch((e) => console.error('Could not note where a file came from:', e.message));
+    return this.noting;
+  }
+
+  // ---- copies of an edit, kept every few minutes ----
+
+  versionFolder(name) { this.file(name); return path.join(this.projects, 'Autosaves', name); }
+  async versions(name) {
+    const dir = this.versionFolder(name), files = (await fs.readdir(dir).catch(() => [])).filter((f) => VERSION.test(f));
+    return (await Promise.all(files.map(async (id) => ({ id, modified: (await fs.stat(path.join(dir, id))).mtimeMs })))).sort((a, b) => b.modified - a.modified || b.id.localeCompare(a.id));
+  }
+  /** Keeps the edit as it is now beside the earlier ones. The oldest go when there are more than KEPT. */
+  async keepVersion(name, edit) {
+    if (!Array.isArray(edit?.clips) || !edit.clips.length) throw new Error('There is nothing to keep yet.');
+    const dir = this.versionFolder(name);
+    await fs.mkdir(dir, { recursive: true });
+    const d = new Date(), p = (n) => String(n).padStart(2, '0'), stem = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`;
+    let file = path.join(dir, `${stem}.cubakosc`);
+    for (let i = 2; existsSync(file); i++) file = path.join(dir, `${stem} (${i}).cubakosc`);
+    await this.create(file, (tmp) => fs.writeFile(tmp, JSON.stringify(edit)));
+    for (const old of (await this.versions(name)).slice(KEPT)) await fs.rm(path.join(dir, old.id), { force: true });
+  }
+  /** Puts an earlier copy back. How the edit is now is kept as a copy first. */
+  async restoreVersion(name, id) {
+    if (typeof id !== 'string' || !VERSION.test(id)) throw new Error('That copy is not valid.');
+    const edit = JSON.parse(await fs.readFile(path.join(this.versionFolder(name), id), 'utf8')), now = await this.loadEdit(name);
+    if (!Array.isArray(edit?.clips)) throw new Error('That copy could not be read.');
+    if (now?.clips?.length) await this.keepVersion(name, now);
+    await this.saveEdit(name, edit);
   }
 
   /** Small derived files (thumbnails, filmstrips, mic tracks), rebuilt whenever the original changes. */

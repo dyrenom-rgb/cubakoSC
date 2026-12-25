@@ -1,6 +1,6 @@
 # Privacy
 
-Applies to cubakoSC 0.2.1. Written by the developer from how the program works; it has not been reviewed by a lawyer.
+Applies to cubakoSC 0.3.0. Written by the developer from how the program works; it has not been reviewed by a lawyer.
 
 **cubakoSC collects nothing and sends nothing.** It has no account, telemetry, crash reports, ads or automatic updates.
 Requests to the internet are blocked inside the app (`src/main/main.js`), and a test checks that they stay blocked.
@@ -14,6 +14,8 @@ Requests to the internet are blocked inside the app (`src/main/main.js`), and a 
 | Projects | `Videos\cubakoSC\Projects`, or the folder you choose | You delete them |
 | Copies of edited pictures you drag out | A `dragged` folder with the app's settings | cubakoSC next starts |
 | Edits and preview pictures | `%APPDATA%\cubakoSC` | You delete that folder |
+| Files you import | The `Imported` folder in your library; projects go to the projects folder. The folder each came from is noted with the settings | You delete them |
+| Earlier copies of your edits | `Autosaves` in the projects folder, 30 for each edit | They are replaced by newer ones, or you delete the edit |
 | Settings | `%APPDATA%\cubakoSC` | You delete that folder. Uninstalling leaves it |
 | Copied screenshots | The Windows clipboard | Something else is copied |
 

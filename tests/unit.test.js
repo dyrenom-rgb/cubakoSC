@@ -2,7 +2,7 @@ import test from 'node:test';
 import { loudest, quietest } from '../src/main/sound.js';
 import assert from 'node:assert/strict';
 import * as g from '../src/shared/geometry.js';
-import { ACTIONS, actionFor, comboOf, TAKEN } from '../src/shared/shortcuts.js';
+import { ACTIONS, actionFor, comboOf, keyOf, TAKEN } from '../src/shared/shortcuts.js';
 import { readHex, toHex, toHsv } from '../src/shared/color.js';
 import { dragSide, place, toLocal, turn } from '../src/shared/shape.js';
 import { AudioFeed, ReplayBuffer } from '../src/main/capture.js';
@@ -213,6 +213,8 @@ test('usual shortcuts do not clash', () => {
   assert.equal(comboOf({ key: '1', code: 'Numpad1' }), 'Num 1');
   assert.equal(actionFor('K', 'video', { split: 'K' }).id, 'split');
   assert.equal(actionFor('S', 'video', { split: 'K' }), null);
+  assert.equal(keyOf('play', { split: 'K' }), ''); // a key of your own wins from a usual one
+  assert.equal(keyOf('play', { select: 'K' }), 'K');
 });
 
 test('colours survive the wheel', () => {
@@ -361,4 +363,41 @@ test('other sample rates and surround become 48 kHz stereo', () => {
   }
   assert.deepEqual([...sm.toStereo([Float32Array.of(0.5), Float32Array.of(0.25)])], [0.5, 0.25]);
   assert.deepEqual([...sm.toStereo([Float32Array.of(0.5)])], [0.5, 0.5]);
+});
+
+test('a cut can go through one part and leave the others whole', () => {
+  let n = 10;
+  const o = { tracksOf: () => ['pc', 'mic'], newId: () => ++n }, one = [g.newClip(1, 'a.mp4', 10)], pieces = (c) => ['video', 'pc', 'mic'].map((p) => tl.runs(c, p).length);
+  const cut = (c, at, parts) => tl.tidy(tl.cutAt(c, at, parts, o.newId).clips, o);
+  const v = cut(one, 4, ['video']);
+  assert.deepEqual(pieces(v), [2, 1, 1]);
+  assert.deepEqual(tl.cutsOf(v), [0, 4, 10]);
+  assert.deepEqual(pieces(cut(v, 7, ['pc'])), [2, 2, 1]);
+  assert.deepEqual(pieces(cut(v, 4, ['pc', 'mic'])), [2, 2, 2]); // the same place, now for the sound
+  assert.deepEqual(pieces(cut(one, 4, ['video', 'pc', 'mic'])), [2, 2, 2]);
+  assert.equal(tl.cutAt(v, 4, ['video'], o.newId), null); // it is cut there already
+  assert.equal(tl.cutAt(one, 0.02, ['video'], o.newId), null);
+  // Deleting the second picture leaves the sound in one piece, and the first picture can be pulled back over the hole.
+  const second = v[tl.runs(v, 'video')[1].from].id, gone = tl.lift(v, new Map([[second, ['video']]]), o);
+  assert.deepEqual(pieces(gone), [1, 1, 1]);
+  const back = tl.tidy(tl.trimPart(gone, 'video', gone[0].id, 'end', 6, { duration: 10, ...o }).clips, o);
+  assert.deepEqual([pieces(back), back.length], [[1, 1, 1], 1]);
+  // The fades stay at the ends of the sound.
+  const faded = structuredClone(one); Object.assign(faded[0].audio.pc, { fadeIn: 1, fadeOut: 2 });
+  const f = cut(faded, 4, ['video']);
+  assert.deepEqual([f[0].audio.pc.fadeIn, f[0].audio.pc.fadeOut, f[1].audio.pc.fadeIn, f[1].audio.pc.fadeOut], [1, 0, 0, 2]);
+});
+
+test('every cut piece has a colour of its own that it keeps', () => {
+  let n = 10;
+  const o = { tracksOf: () => ['pc'], newId: () => ++n }, cut = (c, at, parts) => tl.tinted(tl.tidy(tl.cutAt(c, at, parts, o.newId).clips, o)).map((x) => x);
+  const one = tl.tinted([g.newClip(1, 'a.mp4', 10)]), two = cut(one, 4, ['video', 'pc']), three = cut(two, 7, ['video']);
+  assert.equal(one[0].tint, two[0].tint);
+  assert.equal(new Set(three.map((c) => c.tint)).size, 3);
+  assert.deepEqual(tl.tinted(three.toReversed()).map((c) => c.tint), three.map((c) => c.tint).toReversed());
+  const soft = tl.tinted(tl.trimPart(one, 'pc', 1, 'end', -3, { duration: 10, ...o }).clips);
+  assert.deepEqual(soft.map((c) => c.tint), [0, 0]); // nobody cut here
+  const list = [{}, {}, { tint: 1 }];
+  tl.tintLayers(list, [0]);
+  assert.equal(new Set(list.map((x) => x.tint)).size, 3);
 });

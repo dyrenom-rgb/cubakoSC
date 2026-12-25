@@ -158,6 +158,7 @@ aside { position: relative; width: 300px; max-width: calc(100% - 480px); flex: n
 .options, .export { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
 .options { flex: 1; min-height: 0; overflow-y: auto; }
 .options > * { flex: none; }
+.options.sound { gap: 6px; padding: 12px 16px; }
 .tabs .choices { border-bottom: 1px solid var(--line); }
 .tabs .choices button { flex: 1 1 auto; padding: 0 4px; height: 36px; border-width: 0 1px 0 0; margin: 0; }
 .tabs .choices button:last-child { border-right: 0; }
@@ -379,7 +380,7 @@ div.card { padding-left: 14px; }
 .piece.mark { background: var(--ink); color: var(--body); cursor: pointer; }
 .piece.mark span { padding: 0 6px; }
 .piece.mark[aria-pressed=true] { box-shadow: 0 0 0 2px var(--body), 0 0 0 3px var(--ink); z-index: 1; }
-.transport .gap { width: 12px; }
+.transport .gap { width: 6px; }
 .saved { color: var(--soft); font-size: 12px; margin-right: 8px; }
 .export label.row select { max-width: 180px; }
 dialog textarea { width: 100%; resize: vertical; }
@@ -463,3 +464,12 @@ aside.moving { z-index: 6; opacity: .85; background: var(--body); outline: 1px s
 [data-dock=bottom] .edge.flat { top: -5px; } [data-dock=top] .edge.flat { bottom: -5px; }
 .edge.flat::after { top: 3px; height: 3px; left: 0; right: 0; }
 .export label > span { white-space: nowrap; }
+
+/* Cut pieces are told apart by colour. Orange is left out: it only means recording. */
+[data-tint="0"] { --tint: #86aacb; } [data-tint="1"] { --tint: #d2b562; } [data-tint="2"] { --tint: #8db98a; } [data-tint="3"] { --tint: #b896c2; }
+[data-tint="4"] { --tint: #74b8b0; } [data-tint="5"] { --tint: #d39a9f; } [data-tint="6"] { --tint: #b3b56d; } [data-tint="7"] { --tint: #9a9fd8; }
+.tinted .piece.clip:not([aria-pressed=true]) span, .tinted .piece.tune:not([aria-pressed=true]) span { background: var(--tint); color: #161616; }
+.tinted .piece.wave[data-tint]:not(.silent, .off) { background-color: color-mix(in srgb, var(--tint) 42%, #1c1c1c); }
+.tinted .piece.over[data-tint]:not([aria-pressed=true]) { background: var(--tint); }
+.tinted .piece.over[data-tint]:not([aria-pressed=true]) span { color: #161616; }
+.dropping::after { content: "Drop to import"; position: fixed; inset: 8px; z-index: 10; display: grid; place-items: center; border: 3px solid var(--ink); background: color-mix(in srgb, var(--body) 80%, transparent); font-size: 18px; font-weight: 700; pointer-events: none; }

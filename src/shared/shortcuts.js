@@ -4,20 +4,20 @@
 const V = 'video', P = 'image', B = 'both';
 const list = [
   ['Everywhere', B, [['undo', 'Undo', 'Ctrl+Z'], ['redo', 'Redo', 'Ctrl+Y'], ['remove', 'Delete what is selected', 'Delete']]],
-  ['Playing and moving', V, [['play', 'Play or pause', 'Space'], ['frameBack', 'One frame back', 'Left'], ['frameOn', 'One frame on', 'Right'],
+  ['Playing and moving', V, [['play', 'Play or pause', 'K'], ['playBack', 'Play backwards or pause', 'Q'], ['playOn', 'Play forwards or pause', 'E'], ['frameBack', 'One frame back', 'Left'], ['frameOn', 'One frame on', 'Right'],
     ['secondBack', 'One second back', 'Shift+Left'], ['secondOn', 'One second on', 'Shift+Right'], ['start', 'Go to the start', 'Home'], ['end', 'Go to the end', 'End'],
-    ['cutBack', 'Previous cut', 'Up'], ['cutOn', 'Next cut', 'Down'], ['zoomIn', 'Zoom the timeline in', '='], ['zoomOut', 'Zoom the timeline out', '-']]],
-  ['Timeline', V, [['split', 'Split at the playhead', 'S'], ['rippleRemove', 'Ripple delete', 'Shift+Delete'], ['ripple', 'Ripple trimming on or off', 'R'], ['selectAll', 'Select everything', 'Ctrl+A'],
+    ['cutBack', 'Previous cut', 'Up'], ['cutOn', 'Next cut', 'Down'], ['zoomOut', 'Zoom the timeline out', 'Z'], ['zoomIn', 'Zoom the timeline in', 'X'], ['zoomAll', 'Show the whole timeline', 'C']]],
+  ['Timeline', V, [['split', 'Split what is selected at the playhead', 'S'], ['splitAll', 'Split every track', 'Ctrl+K'], ['rippleRemove', 'Ripple delete', 'Space'], ['ripple', 'Ripple trimming on or off', 'R'], ['magnet', 'Magnet on or off', 'Shift+S'], ['selectAll', 'Select everything', 'Ctrl+A'],
     ['toFront', 'Bring to front', 'Ctrl+Shift+]'], ['forward', 'Bring forward', 'Ctrl+]'], ['backward', 'Send backward', 'Ctrl+['], ['toBack', 'Send to back', 'Ctrl+Shift+['],
     ['earlier', 'Move what is selected earlier', 'Alt+Left'], ['later', 'Move what is selected later', 'Alt+Right'],
     ['setIn', 'Set the in point', 'I'], ['setOut', 'Set the out point', 'O'], ['clearInOut', 'Clear in and out', 'Shift+X'],
     ['marker', 'Add a marker', 'M'], ['markerBack', 'Previous marker', 'Shift+Up'], ['markerOn', 'Next marker', 'Shift+Down'],
     ['addClips', 'Add clips', 'Ctrl+I'], ['addVideo', 'Add a video layer', 'Shift+V'], ['addAudio', 'Add an audio layer', 'Shift+A'], ['addText', 'Add text', 'T'],
     ['mute', 'Mute what is selected', 'Shift+M'], ['mutePc', 'Desktop sound on or off', ''], ['muteMic', 'Microphone on or off', '']]],
-  ['Panels', V, [['tabFrame', 'Frame', '1'], ['tabText', 'Text', '2'], ['tabPaint', 'Annotate', '3'], ['tabSound', 'Sound', '4'], ['tabClean', 'Clean', '5']]],
-  ['Annotate', V, [['brush', 'Brush', 'B'], ['shape', 'Shapes', 'U'], ['eraser', 'Eraser', 'E'], ['thinner', 'Thinner brush', '['], ['thicker', 'Thicker brush', ']']]],
+  ['Panels', V, [['tabFrame', 'Frame', '1'], ['tabText', 'Text', '2'], ['tabPaint', 'Annotate', '3'], ['tabSound', 'Sound', '4']]],
+  ['Annotate', V, [['brush', 'Brush', 'B'], ['shape', 'Shapes', 'U'], ['eraser', 'Eraser', 'Shift+E'], ['thinner', 'Thinner brush', '['], ['thicker', 'Thicker brush', ']']]],
   ['Guides', V, [['grid', 'Grid', 'G'], ['safe', 'Safe zones', 'Shift+G'], ['centre', 'Centre lines', 'Shift+C'], ['snap', 'Snapping', 'N']]],
-  ['Saving and exporting', V, [['save', 'Save now', 'Ctrl+S'], ['saveProject', 'Save a copy as a project', 'Ctrl+Shift+S'], ['export', 'Export', 'Ctrl+E'], ['exportFrame', 'Export the frame', 'Ctrl+Shift+E']]],
+  ['Saving and exporting', V, [['save', 'Save now', 'Ctrl+S'], ['saveProject', 'Save a copy as a project', 'Ctrl+Shift+S'], ['export', 'Export', 'Ctrl+E'], ['exportFrame', 'Export the frame', 'Ctrl+Shift+E'], ['controls', 'Editing settings and shortcuts', 'Ctrl+,']]],
   ['Pictures', P, [['toolCrop', 'Crop', 'C'], ['toolMove', 'Select', 'V'], ['toolArrow', 'Arrow', 'A'], ['toolBox', 'Shapes', 'R'], ['toolPaint', 'Brush', 'D'], ['toolErase', 'Eraser', 'E'], ['toolText', 'Text', 'T'], ['toolBlur', 'Blur', 'B'],
     ['lineThinner', 'Thinner', '['], ['lineThicker', 'Thicker', ']'], ['smaller', 'Smaller', '-'], ['larger', 'Larger', '='], ['turnLeft', 'Rotate left', ','], ['turnRight', 'Rotate right', '.'], ['copy', 'Copy the picture', 'Ctrl+C'], ['savePng', 'Save as PNG', 'Ctrl+S'], ['saveJpg', 'Save as JPG', 'Ctrl+Shift+S']]],
 ];
@@ -26,8 +26,9 @@ export const ACTIONS = Object.fromEntries(GROUPS.flatMap((g) => g.items).map((a)
 /** Keys the window itself uses. */
 export const TAKEN = { 'Ctrl+N': 'New project', 'Ctrl+O': 'Open project', F1: 'the guide' };
 
-export const keyOf = (id, own = {}) => own[id] ?? ACTIONS[id].key;
 const meet = (a, b) => a === B || b === B || a === b;
+/** The key of an action: the user's own, or else the usual one unless the user gave that to something else in the same editor. */
+export const keyOf = (id, own = {}) => own[id] ?? (Object.keys(own).some((x) => x !== id && own[x] === ACTIONS[id].key && ACTIONS[x] && meet(ACTIONS[x].where, ACTIONS[id].where)) ? '' : ACTIONS[id].key);
 /** The action a key belongs to in one editor, or null. */
 export const actionFor = (combo, where, own = {}) => (combo ? Object.values(ACTIONS).find((a) => meet(a.where, where) && keyOf(a.id, own) === combo) ?? null : null);
 

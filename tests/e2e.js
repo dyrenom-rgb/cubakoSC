@@ -24,7 +24,7 @@ if (!part) {
     c.stderr.on('data', (d) => { out += d; });
     c.on('close', (code) => { console.log(`--- ${p}: ${code ? 'FAILED' : 'passed'}\n${out.trim()}`); resolve(code); });
   });
-  const results = await Promise.all(['capture', 'signs', 'panels', 'audio', 'mic', 'editor', 'timeline', 'layers', 'image', 'design', 'tools', 'sound', 'playback'].map(runPart));
+  const results = await Promise.all(['capture', 'signs', 'panels', 'audio', 'mic', 'editor', 'timeline', 'layers', 'image', 'design', 'tools', 'sound', 'playback', 'cuts'].map(runPart));
   results.push(await runPart('library')); // moves the real mouse, so it runs alone
   process.exit(results.some(Boolean) ? 1 : 0);
 }
@@ -32,7 +32,7 @@ if (!part) {
 const dir = path.join(root, part), lib = path.join(dir, 'library'), data = path.join(dir, 'data'), shots = path.join(root, 'shots');
 await fs.rm(dir, { recursive: true, force: true });
 for (const d of [lib, data, shots]) await fs.mkdir(d, { recursive: true });
-const keys = { design: ['5', '6', '7'], timeline: ['A', 'B', 'D'], capture: ['F13', 'F14', 'F15'], mic: ['F16', 'F17', 'F18'], editor: ['F19', 'F20', 'F21'], image: ['F22', 'F23', 'F24'], layers: ['8', '9', '0'], signs: ['1', '2', '3'], panels: ['4', '5', '6'], audio: ['F13', 'F14', 'F15'], tools: ['F16', 'F17', 'F18'], sound: ['F19', 'F20', 'F21'], playback: ['F22', 'F23', 'F24'], library: ['7', '8', '9'] }[part];
+const keys = { cuts: ['7', '8', '9'], design: ['5', '6', '7'], timeline: ['A', 'B', 'D'], capture: ['F13', 'F14', 'F15'], mic: ['F16', 'F17', 'F18'], editor: ['F19', 'F20', 'F21'], image: ['F22', 'F23', 'F24'], layers: ['8', '9', '0'], signs: ['1', '2', '3'], panels: ['4', '5', '6'], audio: ['F13', 'F14', 'F15'], tools: ['F16', 'F17', 'F18'], sound: ['F19', 'F20', 'F21'], playback: ['F22', 'F23', 'F24'], library: ['7', '8', '9'] }[part];
 await fs.writeFile(path.join(data, 'settings.json'), JSON.stringify({ folder: lib, replaySeconds: 15, mic: part === 'mic', keys: { snip: `Ctrl+Alt+${keys[0]}`, screen: `Ctrl+Shift+${keys[0]}`, record: `Ctrl+Alt+${keys[1]}`, replay: `Ctrl+Alt+${keys[2]}` } }));
 
 const step = (m) => console.log(`${(performance.now() / 1000).toFixed(1).padStart(5)}s  ${m}`);
@@ -410,13 +410,13 @@ const parts = {
 
     // Playing runs through the gap at the right speed.
     await page.mouse.click(x(2.5), ruler.y + 10);
-    await page.keyboard.press('Space');
+    await page.keyboard.press('e');
     const now = async () => Number(/0:([\d.]+) \//.exec(await page.locator('.transport output').textContent())[1]);
     await until('in the gap', async () => await now() > 3.2);
     const t0 = Date.now(), p0 = await now();
     await until('after the gap', async () => await now() > 6.6, 8000);
     const pace = (await now() - p0) / ((Date.now() - t0) / 1000);
-    await page.keyboard.press('Space');
+    await page.keyboard.press('e');
     assert.ok(pace > 0.85 && pace < 1.15, `pace ${pace}`);
     step(`plays through a gap at ${pace.toFixed(2)}x`);
     await page.keyboard.press('Control+z');
@@ -440,7 +440,7 @@ const parts = {
     // Trimming. Without Ripple only the picture changes, and the sound stays one piece.
     const pull = async (sel, i, side, by) => { const p = await box(sel, i), at = side === 'end' ? p.x + p.width - 4 : p.x + 4; await page.mouse.move(at, p.y + p.height - 6); await page.mouse.down(); await page.mouse.move(at + by * px * 0.5, p.y + p.height - 6, { steps: 3 }); await page.mouse.move(at + by * px, p.y + p.height - 6, { steps: 3 }); await page.mouse.up(); };
     await page.keyboard.press('r');
-    assert.equal(await page.locator('.transport input[type=checkbox]').isChecked(), false);
+    assert.equal(await page.locator('.transport input[type=checkbox]').first().isChecked(), false);
     await pull('.piece.clip', 0, 'end', -1);
     assert.deepEqual([await count(), await time()], ['2 3 3 0', 9]);
     assert.ok(Math.abs((await box('.piece.clip', 0)).width - 2 * px) < 5);
@@ -493,7 +493,7 @@ const parts = {
     assert.equal(await page.locator('.piece.layer').count(), 0);
     // Everything goes but the last clip; an empty timeline is refused.
     await page.keyboard.press('Control+a');
-    await page.keyboard.press('Shift+Delete');
+    await page.keyboard.press('Space');
     await until('refused', () => page.evaluate(() => document.body.textContent.includes('needs at least one clip')));
     assert.ok(await page.locator('.piece.clip').count() > 0);
     // It opens again as it was left.
@@ -536,7 +536,7 @@ const parts = {
     for (const s of [2, 4]) { await page.mouse.click(ruler.x + s * px, ruler.y + 10); await page.keyboard.press('s'); }
     assert.equal(await page.locator('.clip').count(), 4);
     await page.locator('.clip').nth(1).click();
-    await page.keyboard.press('Shift+Delete');
+    await page.keyboard.press('Space');
     assert.equal(await page.locator('.clip').count(), 3);
     await page.keyboard.press('Control+z');
     assert.equal(await page.locator('.clip').count(), 4);
@@ -577,7 +577,7 @@ const parts = {
     await page.locator('.clip').nth(2).click();
     await slide('Fade out', 1.5);
     await wait(400);
-    assert.ok(await page.locator('.options:visible').evaluate((x) => x.scrollHeight <= x.clientHeight), `every sound control is in view: ${await page.locator('.options:visible').evaluate((x) => [x.scrollHeight, x.clientHeight, innerHeight, ...[...x.children, ...x.querySelectorAll('.group > *')].map((c) => `${c.textContent.slice(0, 14)} ${c.offsetHeight}`)].join(', '))}`);
+    assert.ok(await page.locator('.options:visible').evaluate((x) => x.querySelector('[aria-label="Fade out"]').getBoundingClientRect().bottom <= x.getBoundingClientRect().bottom), 'volume and fades are in view; Clean is below them');
     await snap('sound');
     // Play across the cuts to the end.
     await page.mouse.click(ruler.x + 1, ruler.y + 10);
@@ -661,7 +661,7 @@ const parts = {
     const offered = () => page.locator('.menu button .grow').allTextContents();
     await page.locator('.clip').nth(1).click({ button: 'right' });
     assert.equal(await page.locator('.clip').nth(1).getAttribute('aria-pressed'), 'true');
-    assert.deepEqual((await offered()).filter((x) => x !== 'Mute'), ['Split at the playhead', 'Delete', 'Ripple delete']);
+    assert.deepEqual((await offered()).filter((x) => x !== 'Mute'), ['Split at the playhead', 'Split every track', 'Delete', 'Ripple delete']);
     await snap('menu-timeline');
     await page.click('.menu >> text="Ripple delete"');
     await until('clip gone', async () => await page.locator('.clip').count() === 1);
@@ -988,10 +988,10 @@ const parts = {
     await snap('audio-layer');
     // Both are heard while playing.
     await page.keyboard.press('Home');
-    await page.keyboard.press(' ');
+    await page.keyboard.press('e');
     await wait(1200);
     assert.ok(await page.evaluate(() => document.querySelectorAll('.stage video').length) === 2, 'audio adds no picture');
-    await page.keyboard.press(' ');
+    await page.keyboard.press('e');
     step('two audio layers added, moved, trimmed');
     // The meter shows what the export will have, on both sides, and falls when paused.
     const number = async () => Number((await page.textContent('.loudest')).replace('\u2212', '-'));
@@ -999,13 +999,13 @@ const parts = {
     const ruler = await page.locator('.ruler').boundingBox();
     await page.mouse.click(ruler.x + 1, ruler.y + 8);
     await page.click('.loudest');
-    await page.keyboard.press('Space');
+    await page.keyboard.press('e');
     await wait(700);
     const seen = [];
     for (let i = 0; i < 12; i++) { seen.push(await values()); await wait(100); }
     const sides = seen.map((v) => v[0]).sort((a, b) => a - b).slice(6, 7).concat(seen.map((v) => v[1]).sort((a, b) => a - b).slice(6, 7)); // the usual level
     await snap('meter');
-    await page.keyboard.press('Space');
+    await page.keyboard.press('e');
     const shownLoud = await number();
     await wait(2500);
     assert.deepEqual(await values(), [-60, -60], 'falls to nothing');
@@ -1269,7 +1269,7 @@ const parts = {
     assert.deepEqual(strokes.map((s) => s.shape), ['rect', 'oval', 'star']);
     const [a, b] = strokes[1].points;
     assert.ok(Math.abs((b[0] - a[0]) * 16 / 9 - (b[1] - a[1])) < 0.01, 'Shift draws a circle');
-    await page.keyboard.press('e');
+    await page.keyboard.press('Shift+E');
     await page.mouse.click(...await spot('.glass', 0.1, 0.35));
     assert.equal((await saved('Clip.mp4')).paint.strokes.length, 2);
     await page.keyboard.press('u');
@@ -1438,13 +1438,13 @@ const parts = {
     await page.click('text="File"');
     await page.click('.menu >> text="Settings"');
     await page.click('text="Editing shortcuts"');
-    await page.click('[aria-label^="Split at the playhead:"]');
+    await page.click('[aria-label^="Split what is selected at the playhead:"]');
     await page.keyboard.press('k');
     await page.click('[aria-label^="Add a marker:"]');
     await page.keyboard.press('i');
     await wait(300);
     await snap('tools-shortcuts');
-    assert.deepEqual((await ask('state')).settings.shortcuts, { split: 'K', marker: 'I', setIn: '' });
+    assert.deepEqual((await ask('state')).settings.shortcuts, { split: 'K', play: '', marker: 'I', setIn: '' });
     await page.click('dialog:has(.shortcuts) .primary');
     await page.click('dialog .primary');
     await goTo(4);
@@ -1576,7 +1576,7 @@ const parts = {
 
     // The microphone alone is cleaned; the music row and the PC sound of the clip are muted.
     await page.locator('.piece[data-kind=mic]').click();
-    await page.click('text="Clean"');
+    await page.click('text="Sound"');
     await page.click('.choices >> text="Strong"');
     await until('cleaned', () => page.locator('text=/^Ready/').count(), 20000);
     await snap('sound-clean');
@@ -1602,7 +1602,7 @@ const parts = {
     step(`noise in a pause ${was.pause} dB, then ${now.pause}; voice ${was.talk}, then ${now.talk}; start ${a.map(Math.round)} ms, then ${b.map(Math.round)}; muted sounds ${gone}`);
 
     // The preview says the same: in a pause only the cleaned microphone is left.
-    const peak = async () => { await page.keyboard.press('Home'); await page.click('.loudest'); await page.keyboard.press('Space'); await wait(1000); await page.keyboard.press('Space'); return Number((await page.textContent('.loudest')).replace('\u2212', '-')); };
+    const peak = async () => { await page.keyboard.press('Home'); await page.click('.loudest'); await page.keyboard.press('e'); await wait(1000); await page.keyboard.press('e'); return Number((await page.textContent('.loudest')).replace('\u2212', '-')); };
     const talking = await peak();
     await page.locator('.piece[data-kind=mic]').click();
     await page.keyboard.press('Shift+M');
@@ -1636,6 +1636,216 @@ const parts = {
     await restoreClipboard();
     step('a screenshot that is only copied leaves no file; switched back on, it is saved');
   },
+  // Cutting single tracks, the playhead, the magnet, the keys, colours, volume, copies, and files dropped in.
+  async cuts() {
+    const outside = path.join(dir, 'Holiday');
+    await fs.mkdir(outside);
+    const tone = ['-f', 'lavfi', '-i', 'sine=440:d=9', '-f', 'lavfi', '-i', 'sine=880:d=9', '-map', '0', '-map', '1', '-map', '2', '-metadata:s:a:0', 'handler_name=PC audio', '-metadata:s:a:1', 'handler_name=Microphone', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '15', '-pix_fmt', 'yuv420p', '-c:a', 'aac'];
+    await Promise.all([
+      run(['-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=9', ...tone, path.join(lib, 'Take.mp4')]),
+      run(['-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=30:d=3', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', path.join(outside, 'Beach.mp4')]),
+      run(['-f', 'lavfi', '-i', 'sine=300:d=2', path.join(outside, 'Waves.mp3')]),
+    ]);
+    await fs.writeFile(path.join(outside, 'notes.txt'), 'x');
+    await launch();
+    await until('Take listed', () => page.locator('[aria-label="Open Take"]').count());
+
+    // Files dropped on the library. The drop is a real one, with paths, through the browser's own drag.
+    const cdp = await page.context().newCDPSession(page);
+    const drop = async (...names) => {
+      const data = { items: [], files: names, dragOperationsMask: 1 };
+      for (const type of ['dragEnter', 'dragOver']) await cdp.send('Input.dispatchDragEvent', { type, x: 500, y: 300, data });
+      const shown = await page.evaluate(() => document.body.classList.contains('dropping'));
+      await cdp.send('Input.dispatchDragEvent', { type: 'drop', x: 500, y: 300, data });
+      return shown;
+    };
+    assert.equal(await drop(outside), true, 'the window says it takes files');
+    await until('imported', async () => await page.locator('.item').count() === 2 && page.locator('h2:text-is("From Holiday")').count());
+    assert.deepEqual((await files(/./, path.join(lib, 'Imported'))).filter((n) => /mp/.test(n)).sort(), ['Beach.mp4', 'Waves.mp3']);
+    assert.deepEqual((await files(/./, outside)).sort(), ['Beach.mp4', 'Waves.mp3', 'notes.txt'], 'the originals stay');
+    await snap('imported');
+    await page.click('text="Captured"');
+    assert.deepEqual(await page.locator('.item').evaluateAll((l) => l.map((x) => x.dataset.name)), ['Take.mp4']);
+    // A file that is already in the library is not copied again. The page cannot bring in a path by itself.
+    await drop(path.join(lib, 'Take.mp4'));
+    await wait(500);
+    assert.deepEqual(await files(/^Take/), ['Take.mp4']);
+    assert.equal(await page.evaluate(() => window.cubakosc.ask('takeIn', ['C:\\Windows\\win.ini']).then(() => 'done', () => 'refused')), 'refused');
+    problems.length = 0;
+    // Renamed, it still knows where it came from.
+    await ask('rename', { name: 'Beach.mp4', base: 'Shore' });
+    assert.deepEqual((await ask('list')).filter((i) => i.imported).map((i) => [i.name, path.basename(i.source)]).sort(), [['Shore.mp4', 'Holiday'], ['Waves.mp3', 'Holiday']]);
+    step('dropped folder: copied in, in its own tab, under where it came from');
+
+    await page.click('[aria-label="Open Take"]');
+    await page.waitForSelector('.clip');
+    const box = async (sel, i = 0) => page.locator(sel).nth(i).boundingBox();
+    const ruler = await box('.ruler'), px = ruler.width / 9, x = (s) => ruler.x + s * px;
+    const count = async () => [await page.locator('.piece.clip').count(), await page.locator('[data-kind=pc]').count(), await page.locator('[data-kind=mic]').count()].join(' ');
+    const now = async () => Number(/0:([\d.]+) \//.exec(await page.locator('.transport output').textContent())[1]);
+    const length = async () => Number(/\/ 0:([\d.]+)/.exec(await page.locator('.transport output').textContent())[1]);
+    const at = async (s) => { await page.mouse.click(x(s), ruler.y + 10); await wait(80); };
+    const place = async (s) => { const v = await now(); assert.ok(Math.abs(v - s) < 0.11, `the playhead is at ${v}, not ${s}`); };
+    const pressed = () => page.locator('.piece[aria-pressed=true]').evaluateAll((l) => l.map((e) => e.dataset.kind).join());
+
+    // Only what is selected is cut.
+    await at(3);
+    await page.locator('.piece.clip').click({ position: { x: 5 * px, y: 20 } });
+    await place(3);
+    await page.keyboard.press('s');
+    assert.equal(await count(), '2 1 1');
+    assert.equal(await pressed(), 'clip');
+    await page.locator('[data-kind=pc]').click({ position: { x: 7 * px, y: 10 } });
+    await at(5);
+    await page.keyboard.press('s');
+    assert.equal(await count(), '2 2 1');
+    await at(7);
+    await page.keyboard.press('Control+k');
+    assert.equal(await count(), '3 3 2');
+    await snap('cuts');
+    await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z');
+    assert.equal(await count(), '1 1 1');
+    // Cutting the picture out of the middle leaves the sound whole.
+    await page.locator('.piece.clip').click({ position: { x: 1 * px, y: 20 } });
+    for (const s of [3, 6]) { await at(s); await page.keyboard.press('s'); }
+    assert.equal(await count(), '3 1 1');
+    await page.locator('.piece.clip').nth(1).click();
+    await place(6);
+    await page.keyboard.press('Delete');
+    assert.equal(await count(), '2 1 1');
+    assert.equal(await length(), 9);
+    await page.keyboard.press('Control+z');
+    // Every piece has its own colour.
+    const tints = await page.locator('.piece.clip').evaluateAll((l) => l.map((e) => getComputedStyle(e.querySelector('span')).backgroundColor));
+    assert.equal(new Set(tints).size, 3, `colours ${tints}`);
+    // The cut is remembered.
+    await page.keyboard.press('Control+s'); await wait(200);
+    await page.click('[aria-label="Back to library"]');
+    await page.click('[aria-label="Open Take"]');
+    await page.waitForSelector('.clip');
+    assert.equal(await count(), '3 1 1');
+    step('cuts only what is selected; colours; reopened');
+
+    // Clicks elsewhere leave the playhead. Sliding it catches on the cut, but not with the magnet off.
+    await at(1);
+    await page.locator('.piece.clip').nth(1).click(); await place(1);
+    await page.locator('[data-kind=mic]').click({ position: { x: 5 * px, y: 10 } }); await place(1);
+    const slideTo = async (s) => { await page.mouse.move(x(1), ruler.y + 10); await page.mouse.down(); await page.mouse.move(x(2), ruler.y + 10, { steps: 3 }); await page.mouse.move(s, ruler.y + 10, { steps: 3 }); await page.mouse.up(); await wait(100); return page.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector('.head')).transform).e); };
+    assert.ok(Math.abs(await slideTo(x(3) + 5) - 3 * px) < 0.6, 'caught on the cut');
+    await page.keyboard.press('Shift+S');
+    assert.ok(Math.abs(await slideTo(x(3) + 5) - 3 * px - 5) < 0.6, 'free without the magnet');
+    assert.equal((await ask('state')).settings.magnet, false);
+    await page.click('.transport >> text="Magnet"');
+    assert.equal((await ask('state')).settings.magnet, true);
+    // Trimming shows the edge, but the playhead stays.
+    await at(1);
+    const c = await box('.piece.clip', 2);
+    await page.mouse.move(c.x + c.width - 4, c.y + 30); await page.mouse.down(); await page.mouse.move(c.x + c.width - 4 - px, c.y + 30, { steps: 4 });
+    const line = await page.evaluate(() => new DOMMatrix(getComputedStyle(document.querySelector('.head')).transform).e);
+    await page.mouse.up();
+    assert.ok(Math.abs(line - px) < 3, 'the playhead stays while trimming');
+    await place(1);
+    await page.keyboard.press('Control+z');
+    step('playhead and magnet');
+
+    // Z, X, C zoom. Q plays backwards, E forwards.
+    const wide = async () => (await box('.ruler')).width, w0 = await wide();
+    await page.keyboard.press('x'); await page.keyboard.press('x');
+    const w2 = await wide();
+    await page.keyboard.press('z');
+    const w1 = await wide();
+    assert.ok(w2 > w1 && w1 > w0, `${w0} ${w1} ${w2}`);
+    await page.keyboard.press('c');
+    assert.ok(Math.abs(await wide() - w0) < 1);
+    await at(5);
+    await page.keyboard.press('q');
+    const t0 = Date.now(), from = await now();
+    await until('backwards', async () => await now() < 3.6, 6000);
+    const pace = (from - await now()) / ((Date.now() - t0) / 1000);
+    assert.ok(pace > 0.7 && pace < 1.25, `backwards at ${pace}`);
+    await page.keyboard.press('e');
+    const turned = await now();
+    await until('forwards again', async () => await now() > turned + 0.5, 5000);
+    await page.keyboard.press('e');
+    const stopped = await now(); await wait(300);
+    assert.equal(await now(), stopped);
+    await at(0.6);
+    await page.keyboard.press('q');
+    await until('stops at the start', async () => await now() === 0 && page.locator('[aria-label="Play"]').count(), 4000);
+    step(`backwards at ${pace.toFixed(2)}x, and forwards from there`);
+
+    // Space closes the gap, also right after a button was clicked.
+    const had = await count(), long = await length();
+    await page.locator('.piece.clip').nth(1).click();
+    await page.click('.transport >> text="Ripple"'); await page.click('.transport >> text="Ripple"');
+    await page.keyboard.press('Space');
+    await until('ripple deleted', async () => await length() < long - 1);
+    await page.keyboard.press('Control+z');
+    assert.equal(await count(), had);
+
+    // The volume moves in small steps, and the wave with it.
+    await page.locator('[data-kind=pc]').click({ position: { x: 1 * px, y: 10 } });
+    assert.equal(await page.locator('.tabs >> text="Clean"').count(), 0);
+    assert.ok(await page.locator('aside >> text="Remove background noise"').isVisible(), 'Clean is under Sound');
+    const loud = page.locator('[aria-label="Volume"]'), wave = () => page.locator('[data-kind=pc]').first().evaluate((e) => parseFloat(getComputedStyle(e).backgroundSize.split(' ')[1].replace(/^calc\(/, '')) + getComputedStyle(e).getPropertyValue('--loud'));
+    assert.equal(await loud.getAttribute('step'), '0.01');
+    const high = await wave();
+    await loud.evaluate((e) => { e.value = '0.37'; e.dispatchEvent(new Event('input', { bubbles: true })); });
+    assert.notEqual(await wave(), high);
+    assert.equal(await page.locator('[data-kind=pc]').first().evaluate((e) => Number(getComputedStyle(e).getPropertyValue('--loud'))), 0.37);
+    await loud.evaluate((e) => e.dispatchEvent(new Event('change', { bubbles: true })));
+    await snap('volume');
+    step('volume in small steps, with the wave');
+
+    // The cogwheel: settings and shortcuts for editing.
+    await page.click('.transport [aria-label="Editing settings and shortcuts"]');
+    await page.selectOption('[aria-label="Keep a copy of the edit"]', '15');
+    assert.equal((await ask('state')).settings.autosave, 15);
+    await snap('controls');
+    await page.click('dialog >> text="Give every cut piece its own colour"');
+    assert.equal((await ask('state')).settings.pieceColors, false);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.tinted').count(), 0);
+
+    // A copy to go back to.
+    await page.click('text="Versions"');
+    await page.click('.menu >> text="Keep a copy now"');
+    await until('copy', async () => (await ask('versions', 'Take.mp4')).length === 1);
+    const then = await count();
+    await page.locator('.piece.clip').nth(2).click();
+    await page.keyboard.press('Space');
+    await until('changed', async () => await count() !== then);
+    await page.click('text="Versions"');
+    await snap('versions');
+    await page.locator('.menu button').nth(1).click();
+    await until('went back', async () => await page.locator('.piece.clip').count() === 3);
+    assert.equal(await count(), then);
+    assert.equal((await ask('versions', 'Take.mp4')).length, 2, 'the edit before going back is kept too');
+    // And the timer does it by itself.
+    await page.evaluate(() => { const real = Date.now; Date.now = () => real() + 16 * 60000; });
+    await page.locator('.piece.clip').nth(0).click();
+    await page.keyboard.press('Delete');
+    await until('timed copy', async () => (await ask('versions', 'Take.mp4')).length === 3, 9000);
+    assert.equal(await page.evaluate(() => window.cubakosc.ask('restoreVersion', { name: 'Take.mp4', id: '..\\..\\x' }).then(() => 'done', () => 'refused')), 'refused');
+    problems.length = 0;
+    step('copies: by hand, timed, and back');
+
+    // Dropped while editing, a video joins the timeline and a sound becomes a layer.
+    const clips = await page.locator('.piece.clip').count();
+    await fs.copyFile(path.join(outside, 'Beach.mp4'), path.join(outside, 'Dunes.mp4'));
+    await drop(path.join(outside, 'Dunes.mp4'), path.join(outside, 'Waves.mp3'));
+    await until('on the timeline', async () => await page.locator('.piece.clip').count() === clips + 1 && await page.locator('[data-kind=audio]').count() === 1);
+    // A layer is cut without touching what is under it.
+    const before = await count(), a = await box('[data-kind=audio]');
+    await page.mouse.click(a.x + a.width - 10, a.y + 10);
+    const r = await box('.ruler');
+    await page.mouse.click(a.x + a.width / 2, r.y + 10);
+    await page.keyboard.press('s');
+    assert.deepEqual([await count(), await page.locator('[data-kind=audio]').count()], [before, 2]);
+    await snap('cuts-end');
+    step('dropped on the timeline; a layer cut alone');
+  },
+
   async playback() {
     const make = (name, ...codec) => run(['-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=4', '-f', 'lavfi', '-i', 'sine=440:d=4:r=48000', ...codec, path.join(lib, name)]);
     await Promise.all([make('Normal.mp4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac'), make('Surround.mp4', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'ac3'),
@@ -1645,10 +1855,10 @@ const parts = {
     const plays = async (name, copy) => {
       await page.click(`[aria-label="Open ${name}"]`);
       await page.waitForSelector('.ruler');
-      await page.keyboard.press('Space');
+      await page.keyboard.press('e');
       if (copy) { await until(`a copy of ${name}`, async () => (await video()).copy, 20000); await until('no note', async () => !await note()); }
       await page.keyboard.press('Home');
-      if (await page.locator('[aria-label="Play"]').count()) await page.keyboard.press('Space');
+      if (await page.locator('[aria-label="Play"]').count()) await page.keyboard.press('e');
       await wait(1500);
       const v = await video();
       assert.ok(v.time > 0.8 && v.wide === 1280 && v.sound && v.copy === copy, `${name}: ${JSON.stringify(v)}`);

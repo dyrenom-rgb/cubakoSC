@@ -1,4 +1,4 @@
-import { NAME, ask, attempt, clock, dialog, dragPicture, h, icon, mediaUrl, notify, on, openMenu, selectFrame, toggle, wordButton } from './dom.js';
+import { NAME, ask, attempt, choices, clock, dialog, dragPicture, h, icon, mediaUrl, notify, on, openMenu, selectFrame, toggle, wordButton } from './dom.js';
 import { ACTIONS, comboOf, GROUPS, keyOf, TAKEN } from '../shared/shortcuts.js';
 import { pickMedia } from './clip-picker.js';
 import { openGuide } from './guide.js';
@@ -6,7 +6,7 @@ import { openImageEditor } from './image-editor.js';
 import { openVideoEditor } from './video-editor.js';
 
 let state = await ask('state');
-let items = [], filter = 'all', query = '', editor = null;
+let items = [], place = 'captured', filter = 'all', query = '', editor = null;
 const spoken = (s) => (s < 60 ? `${s} sec` : s % 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s / 60} min`);
 const lengths = [[15, '15 sec'], [30, '30 sec'], [60, '1 min'], [120, '2 min']];
 const set = (key, value) => attempt(ask('set', [key, value]).finally(sync));
@@ -51,7 +51,7 @@ async function openFileMenu() {
     { label: 'New project', hint: 'Ctrl+N', run: newProject },
     { label: 'Open project', hint: 'Ctrl+O', run: openProject },
     { label: 'Show projects folder', run: () => attempt(ask('openFolder', 'projects')) },
-    { label: 'Import video or audio', run: () => attempt(ask('importClips')) },
+    { label: 'Import video or audio', run: importFiles },
     ...(recent.length ? [null, 'Recent edits', ...recent.map(({ name, modified }) => ({ label: name.replace(/\.[^.]+$/, ''), title: name, hint: when(modified), run: () => open(name) }))] : []),
     null,
     { label: 'Guide', hint: 'F1', run: guide },
@@ -115,6 +115,9 @@ const grid = h('div.grid');
 const search = h('input', { type: 'search', placeholder: 'Search', 'aria-label': 'Search the library', oninput: () => { query = search.value.toLowerCase(); draw(); } });
 const filters = h('div.choices', { role: 'group', 'aria-label': 'Show' }, [['all', 'All'], ['video', 'Videos'], ['image', 'Images'], ['audio', 'Audio'], ['project', 'Projects']].map(([v, t]) =>
   h('button', { 'data-v': v, onclick: () => { filter = v; draw(); } }, t)));
+/** What was captured here, and what came from elsewhere. */
+const places = choices('Where files come from', [['captured', 'Captured'], ['imported', 'Imported']], () => place, (v) => showPlace(v));
+function showPlace(v) { place = v; places.sync(); draw(); grid.scrollTop = 0; }
 /** Names picked to be handled together, and where a Shift-click range starts. */
 const picked = new Set();
 let from = null;
@@ -131,8 +134,8 @@ const moveToggles = [0, 1].map(() => {
 });
 pickedBar.querySelector('.grow').after(moveToggles[0]);
 const main = h('main', {}, h('section.library', {},
-  pickedBar, h('div.bar', {}, h('h1', {}, 'Library'), filters, h('span.grow'), moveToggles[1], search,
-    h('button', { onclick: () => attempt(ask('importClips')) }, 'Import')), grid));
+  pickedBar, h('div.bar', {}, h('h1', {}, 'Library'), places, filters, h('span.grow'), moveToggles[1], search,
+    h('button', { onclick: importFiles }, 'Import')), grid));
 document.body.append(header, main);
 
 const dayName = (ms) => {
@@ -168,12 +171,15 @@ function card(item) {
 }
 function draw() {
   for (const b of filters.children) b.setAttribute('aria-pressed', String(b.dataset.v === filter));
-  const shown = items.filter((i) => (filter === 'all' || i.kind === filter) && i.name.toLowerCase().includes(query));
-  const groups = Map.groupBy(shown, (i) => dayName(i.modified));
-  grid.replaceChildren(...[...groups].map(([day, list]) => h('section', {}, h('h2', {}, day), h('div.cards', {}, list.map(card)))));
+  const here = items.filter((i) => !!i.imported === (place === 'imported')), shown = here.filter((i) => (filter === 'all' || i.kind === filter) && i.name.toLowerCase().includes(query));
+  // Captures by day, imported files by the folder they came from.
+  const groups = Map.groupBy(shown, (i) => (i.imported ? i.source ?? '' : dayName(i.modified)));
+  const heading = (key) => (place === 'imported' ? h('h2', { title: key || null }, key ? `From ${key.split(/[\\/]/).filter(Boolean).at(-1)}` : 'From elsewhere') : h('h2', {}, key));
+  grid.replaceChildren(...[...groups].map(([key, list]) => h('section', {}, heading(key), h('div.cards', {}, list.map(card)))));
   showPicked();
   if (shown.length) return;
-  grid.append(items.length ? h('p.empty', {}, 'Nothing matches that search.')
+  grid.append(here.length ? h('p.empty', {}, 'Nothing matches that search.')
+    : place === 'imported' ? h('div.empty', {}, h('h2', {}, 'Files from elsewhere'), h('p', {}, 'Drop videos, sounds, pictures, projects or a whole folder anywhere in this window. They are copied in, and the originals stay where they are.'), h('p', {}, h('button', { onclick: importFiles }, 'Import')))
     : h('div.empty', {}, h('h2', {}, 'Your captures will appear here'),
       h('dl', {}, [['snip', 'Snip an area'], ['screen', 'Screenshot the screen the mouse is on'], ['record', 'Start or stop recording'], ['replay', 'Save the last moments, when instant replay is on']]
         .flatMap(([k, t]) => [h('dt', {}, h('kbd', {}, keyText(state.settings.keys[k]))), h('dd', {}, t)])), h('p', {}, h('button', { onclick: guide }, 'Read the guide'))));
@@ -234,7 +240,7 @@ grid.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   const name = e.target.closest('.item')?.dataset.name, item = items.find((i) => i.name === name);
   if (!item) return openMenu(e, [
-    { label: 'Import', run: () => attempt(ask('importClips')) }, { label: 'New project', hint: 'Ctrl+N', run: newProject }, null,
+    { label: 'Import', run: importFiles }, { label: 'New project', hint: 'Ctrl+N', run: newProject }, null,
     ...(cards().length ? [{ label: 'Select all', hint: 'Ctrl+A', run: pickAll }] : []),
     { label: 'Show library folder', run: () => attempt(ask('openFolder', 'library')) }, { label: 'Show projects folder', run: () => attempt(ask('openFolder', 'projects')) }]);
   // On one of several selected files the menu is for all of them, otherwise only for the file under the mouse.
@@ -304,9 +310,34 @@ addEventListener('keydown', (e) => {
   const run = e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a' ? pickAll : picked.size ? { Escape: unpick, Delete: () => trashPicked() }[e.key] : null;
   if (run) { e.preventDefault(); run(); }
 });
-// A file dropped back on the app itself does nothing.
-addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; });
-addEventListener('drop', (e) => e.preventDefault());
+// ---- bringing files in ----
+
+async function importFiles() {
+  const names = await attempt(ask('importClips'));
+  if (names?.length) await arrived(names);
+}
+/** Shows files that were just imported, or puts them on the timeline that is open. */
+async function arrived(names, failed = []) {
+  await refresh();
+  const left = editor?.take ? await attempt(editor.take(names)) ?? [] : names, used = names.length - left.length;
+  if (!editor) { filter = 'all'; search.value = query = ''; showPlace('imported'); }
+  const projects = names.filter((n) => /\.(cubakosc|screenit)$/i.test(n)), said = [used && `${countOf(used)} added to the timeline`, left.length && `${countOf(left.length)} imported`,
+    failed.length && `${failed.slice(0, 2).join(', ')}${failed.length > 2 ? ` and ${failed.length - 2} more` : ''} could not be imported`].filter(Boolean).join('. ');
+  if (said) notify(said, projects.length === 1 ? { label: 'Open the project', run: () => open(projects[0]) } : null);
+}
+const dropping = (on) => document.body.classList.toggle('dropping', on);
+const carriesFiles = (e) => e.dataTransfer.types.includes('Files') && !document.querySelector('dialog[open]');
+addEventListener('dragover', (e) => { e.preventDefault(); e.dataTransfer.dropEffect = carriesFiles(e) ? 'copy' : 'none'; dropping(carriesFiles(e)); });
+addEventListener('dragleave', (e) => { if (!e.relatedTarget) dropping(false); });
+addEventListener('drop', async (e) => {
+  e.preventDefault();
+  dropping(false);
+  if (!carriesFiles(e) || !e.dataTransfer.files.length) return;
+  notify('Importing');
+  const r = await attempt(window.cubakosc.dropped([...e.dataTransfer.files]));
+  document.querySelector('.notice')?.textContent === 'Importing' && document.querySelector('.notice').remove();
+  if (r && r.names.length + r.failed.length) await arrived(r.names, r.failed); // nothing: it was from the library already
+});
 
 function rename(name, base) {
   const input = h('input', { value: base, 'aria-label': 'Name', maxLength: 150 });
@@ -339,7 +370,7 @@ async function open(name) {
   main.append(host);
   main.classList.add('editing');
   try {
-    editor = await (/\.(mp4|mov|webm|cubakosc|screenit)$/i.test(name) ? openVideoEditor : openImageEditor)(host, name, { back, open, settings: () => state.settings, set });
+    editor = await (/\.(mp4|mov|webm|cubakosc|screenit)$/i.test(name) ? openVideoEditor : openImageEditor)(host, name, { back, open, settings: () => state.settings, set, controls: openShortcuts });
   } catch (e) {
     await back();
     notify(`Could not open "${name}". ${e.message}`);
@@ -400,7 +431,14 @@ function openShortcuts() {
     show();
     return h('div.row', {}, h('span', {}, a.label), reset, b);
   };
-  const d = dialog('Editing shortcuts', h('div.settings.shortcuts', {}, GROUPS.flatMap((g) => [h('h3', {}, g.title), ...g.items.map(row)])), [
+  const every = h('select', { 'aria-label': 'Keep a copy of the edit', onchange: () => set('autosave', Number(every.value)) },
+    [[0, 'Off'], [5, 'Every 5 minutes'], [10, 'Every 10 minutes'], [15, 'Every 15 minutes'], [30, 'Every 30 minutes'], [60, 'Every hour']].map(([v, l]) => h('option', { value: v }, l)));
+  every.value = state.settings.autosave;
+  const flag = (key, label) => h('div.row', {}, toggle(label, state.settings[key], (v) => set(key, v)));
+  const d = dialog('Editing settings', h('div.settings.shortcuts', {}, h('h3', {}, 'Video editor'),
+    h('div.row', {}, h('span', {}, 'Keep a copy to go back to'), every), flag('magnet', 'Magnet: the playhead and what you drag catch on cuts'),
+    flag('ripple', 'Ripple: trimming a clip closes the gap'), flag('pieceColors', 'Give every cut piece its own colour'),
+    h('p.quiet', {}, 'To change a shortcut, click its key below and press the new one.'), GROUPS.flatMap((g) => [h('h3', {}, g.title), ...g.items.map(row)])), [
     h('button', { onclick: () => save({}) }, 'Reset all'), h('button.primary', { onclick: () => d.close() }, 'Done')]);
   d.addEventListener('cancel', (e) => { if (d.querySelector('.listening')) e.preventDefault(); });
 }
