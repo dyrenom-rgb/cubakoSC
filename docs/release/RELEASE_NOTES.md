@@ -1,14 +1,10 @@
-## Smoother capture and lower replay GPU use
+## Smaller recordings and Instant Replay clips
 
-- Video keeps recording through short delays in desktop or microphone audio. Recording with sound uses a little more memory.
-- Under **Settings > Recording**, enable **Limit instant replay to 30 fps** to reduce encoder work while keeping manual recordings at 60 fps. The limit is off by default. Save any replay you want before changing it because the buffer restarts.
+On supported NVIDIA cards, cubakoSC now prefers HEVC for new recordings and replays. The files stay in MP4 format with the same resolution, selected frame rate and audio settings.
 
-## Editor changes since 0.2.1
+Three short 1080p60 samples were about 11–19% smaller than H.264. HEVC is lossy. Results depend on the picture and how much it changes.
 
-- Add still images and blur regions to video projects.
-- Cut individual tracks, copy and paste between projects, and Alt-drag to duplicate items.
-- Press Q or E repeatedly for reverse or forward playback at 1×, 2× or 3×. Press W to pause or play.
-- Text now appears and disappears immediately, including in older projects.
+For players that need H.264, turn off **Prefer smaller HEVC recordings and replays** under **Settings > Recording**. Save any replay you want before changing this setting because it restarts the buffer. Other graphics cards and MP4 editor exports continue using H.264. Existing files stay as they are.
 
 ## Windows downloads
 

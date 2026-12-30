@@ -1,5 +1,24 @@
 # Capture and Instant Replay audit
 
+## Compact capture follow-up
+
+On the same RTX 5060 Ti, four-second 1080p60 samples were encoded from the same source via BGRA
+using NVIDIA P4, one-second keyframes and a 24 Mbps ceiling. Standard H.264 used CQ 21 and no
+B-frames. Compact HEVC used CQ 23 and up to three B-frames. Sizes include MP4 overhead and exclude audio.
+
+| Sample | H.264 bytes | HEVC bytes | H.264 SSIM | HEVC SSIM |
+| --- | ---: | ---: | ---: | ---: |
+| Moving test pattern | 12,149,623 | 9,896,893 | 0.984536 | 0.984270 |
+| Desktop grid and moving text | 1,285,953 | 1,067,340 | 0.997658 | 0.997601 |
+| Previously compressed replay excerpt | 967,856 | 863,766 | 0.997808 | 0.997810 |
+
+SSIM compares each decoded result against the input. Similar scores do not imply identical pixels.
+The last sample was already HEVC before both encodes. Actual savings depend on content, especially
+when both codecs reach the same bitrate ceiling. Run `node tests/capture-pacing.js --compact`
+to check presentation timing and inspect the selected encoder. Some players require HEVC support.
+
+## 0.5.1 baseline
+
 Tested the 0.5.0 development tree on Windows with an RTX 5060 Ti, NVIDIA H.264 encoding,
 and a 1920 × 1080 desktop. The profile used an isolated Electron library and a synthetic microphone.
 The desktop was lightly loaded. Games, sustained disk contention and other GPU vendors remain untested.

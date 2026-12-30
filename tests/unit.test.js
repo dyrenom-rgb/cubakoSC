@@ -160,6 +160,19 @@ test('clip loudness follows volume and fades, and a split keeps them outside', (
   assert.deepEqual(g.splitAt([c], 2, 2).map((x) => [x.audio.pc.fadeIn, x.audio.mic.fadeOut]), [[1, 0], [0, 2]]);
 });
 
+test('compact capture keeps GPU frames, one-second keyframes and the same bitrate ceiling', () => {
+  for (const fps of [30, 60]) {
+    const args = captureArgs({ encoder: 'hevc_nvenc', fps });
+    const value = (flag) => args[args.indexOf(flag) + 1];
+    assert.equal(value('-i'), `ddagrab=output_idx=0:framerate=${fps}`);
+    assert.equal(value('-c:v'), 'hevc_nvenc');
+    assert.equal(value('-g'), String(fps));
+    assert.equal(value('-maxrate'), '24M');
+    assert.equal(value('-bf'), '3');
+    assert.equal(value('-cq'), '23');
+  }
+});
+
 test('several screens become one picture in their Windows arrangement', () => {
   const at = (index, x, y, w, h) => ({ adapter: 0, index, x, y, w, h });
   const source = (screens) => { const a = captureArgs({ encoder: 'h264_nvenc', fps: 60, screens, tracks: [] }); return a[a.indexOf('-i') + 1]; };

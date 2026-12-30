@@ -11,6 +11,10 @@ recorder was ruled out because it cannot keep a clean rolling replay at full qua
   screens, so a session reconnects and the pieces are joined when saved. With sound enabled, one FFmpeg
   process encodes video and a second copies it into MPEG-TS with AAC audio. A bounded stream between
   them lets video continue while late audio catches up. Silent capture uses one process.
+  Compact capture prefers HEVC after a successful NVIDIA hardware probe. Other encoders, manual
+  compatibility mode and editor MP4 exports use H.264. A session keeps the same codec after the
+  first packet so its pieces can be joined without re-encoding. Changing the preference restarts
+  replay and applies to the next manual recording.
 - **Replay** lives in memory only, cut at keyframes, once a second. At 24 Mbps, two minutes of video
   take about 360 MB before audio, container overhead and application memory. The optional 30 fps limit
   applies only to replay. The length setting controls how much encoded history stays in memory.

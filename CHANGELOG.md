@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org). While the first number is 0, anything may still change.
 
+## 0.5.2
+
+- Recordings and Instant Replay prefer HEVC on supported NVIDIA graphics cards to reduce file size.
+- Turn off **Prefer smaller HEVC recordings and replays** in Settings > Recording for H.264 compatibility. MP4 editor exports still use H.264.
+
 ## 0.5.1
 
 - Video encoding continues during short interruptions in audio delivery.

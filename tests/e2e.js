@@ -1066,6 +1066,11 @@ const parts = {
     await page.click('.menu >> text="Settings"');
     await wait(300);
     await snap('settings');
+    const compact = page.locator('label').filter({ hasText: 'Prefer smaller HEVC' });
+    await compact.click();
+    await until('H.264 selected', async () => (await ask('state')).settings.compactCapture === false);
+    await compact.click();
+    await until('HEVC preference restored', async () => (await ask('state')).settings.compactCapture === true);
     const limitReplay = page.locator('label').filter({ hasText: 'Limit instant replay' });
     await limitReplay.click();
     await until('replay cap saved', async () => {

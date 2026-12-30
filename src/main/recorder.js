@@ -4,7 +4,7 @@ import { createWriteStream, mkdirSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Capture, ReplayBuffer } from './capture.js';
-import { pickEncoder, remux } from './ffmpeg.js';
+import { pickCaptureEncoder, remux } from './ffmpeg.js';
 import { windowExists } from './screenshot.js';
 import { listScreens } from './screens.js';
 
@@ -77,7 +77,8 @@ export class Recorder extends EventEmitter {
    * fullscreen switches. A session reconnects and keeps feeding the same stream until stopped.
    */
   async open(session) {
-    const encoder = await pickEncoder();
+    // Reconnected pieces must use the same codec for lossless concatenation.
+    const encoder = session.encoder ??= await pickCaptureEncoder(session.compact);
     await this.startAudio(session.tracks);
     if (session.stopped) return;
     session.onStart();
@@ -87,6 +88,7 @@ export class Recorder extends EventEmitter {
       if (session.stopped && !capture.stopping) return;
       if (!flowing) {
         flowing = true;
+        session.hasData = true;
         session.waiting = false;
         session.delay = 250;
         session.tries = 0;
@@ -97,6 +99,8 @@ export class Recorder extends EventEmitter {
     });
     capture.on('end', ({ error }) => {
       if (session.stopped) return;
+      // A particular window or monitor may be outside the HEVC encoder's limits.
+      if (!session.hasData && encoder === 'hevc_nvenc') session.encoder = 'h264_nvenc';
       if (session.window && !windowExists(session.window.hwnd)) return; // the watcher in startRecording files it
       if (session.window && ++session.tries > 4) return this.emit('interrupted', 'Windows stopped sharing that window');
       console.warn('Screen capture ended, reconnecting:', error);
@@ -116,7 +120,8 @@ export class Recorder extends EventEmitter {
   /** `choose` picks the screens to capture; it is asked again after a reconnect, when they may have changed. */
   session(options) {
     const choose = options.choose ?? (() => listScreens().filter((s) => s.main));
-    return { choose, screens: choose(), tracks: this.tracks, fps: this.settings.fps, window: null, tries: 0, delay: 250, waiting: true, stopped: false, ...options };
+    return { choose, screens: choose(), tracks: this.tracks, fps: this.settings.fps, compact: this.settings.compactCapture,
+      window: null, tries: 0, delay: 250, waiting: true, stopped: false, ...options };
   }
   async close(session) {
     session.stopped = true;

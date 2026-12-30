@@ -514,6 +514,7 @@ function openSettings() {
     h('div.row', {}, h('span', {}, 'Editing'), h('button', { onclick: openShortcuts }, 'Editing shortcuts')),
     h('h3', {}, 'Recording'), flag('pcAudio', 'Record desktop sound'), flag('mic', 'Record microphone'), h('div.row', {}, h('span', {}, 'Smoothness'), fps),
     flag('replayLimit30', 'Limit instant replay to 30 fps to reduce GPU use'),
+    flag('compactCapture', 'Prefer smaller HEVC recordings and replays on supported NVIDIA cards'),
     h('h3', {}, 'On-screen indicators'), badgeRow('recordBadge', 'While recording'), badgeRow('replayBadge', 'While instant replay is on'),
     h('div.row', {}, h('span', {}, 'They never appear in your videos.'), moveButton),
     h('h3', {}, 'Storage'), folderRow('folder', 'Videos', () => state.settings.folder), folderRow('shotFolder', 'Screenshots', () => state.shotFolder), folderRow('projectFolder', 'Projects', () => state.projectFolder),

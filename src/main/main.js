@@ -285,7 +285,7 @@ async function setSetting(key, value) {
   if (key === 'theme') nativeTheme.themeSource = value;
   if (key === 'startWithWindows') app.setLoginItemSettings({ openAtLogin: value, path: process.env.PORTABLE_EXECUTABLE_FILE ?? process.execPath, args: ['--hidden'] });
   if (sound && recorder.audio) { recorder.audio.destroy(); recorder.audio = null; }
-  if (sound || key === 'replayLimit30' || (key === 'fps' && !settings.replayLimit30)) await recorder.syncReplay({ restart: true });
+  if (sound || key === 'compactCapture' || key === 'replayLimit30' || (key === 'fps' && !settings.replayLimit30)) await recorder.syncReplay({ restart: true });
   if (key === 'replayOn' || key === 'replaySeconds') await recorder.syncReplay();
   if (key === 'replayOn') toast(value ? 'Instant replay is on' : 'Instant replay is off', null, { detail: value ? `Keeping the last ${settings.replaySeconds} seconds` : null, at: indicators().spots.notice });
   broadcast();

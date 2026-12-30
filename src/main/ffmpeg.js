@@ -59,6 +59,7 @@ export const BOTH_SIDES = 'pan=stereo|c0=c0|c1=c0';
 export const probe = async (file) => parseProbe(await run(['-i', file], { allowFail: true }));
 
 const ENCODERS = {
+  hevc_nvenc: { capture: ['-preset', 'p4', '-rc', 'vbr', '-cq', '23', '-b:v', '0', '-maxrate', '24M', '-bufsize', '48M', '-bf', '3', '-forced-idr', '1'], gpu: true },
   h264_nvenc: { capture: ['-preset', 'p4', '-rc', 'vbr', '-cq', '21', '-b:v', '0', '-maxrate', '24M', '-bufsize', '48M', '-bf', '0', '-forced-idr', '1'], file: ['-preset', 'p5', '-rc', 'vbr', '-cq', '19', '-b:v', '0'], gpu: true },
   h264_amf: { capture: ['-rc', 'vbr_peak', '-b:v', '12M', '-maxrate', '24M', '-bf', '0'], file: ['-rc', 'cqp', '-qp_i', '19', '-qp_p', '21'], gpu: true, stacked: 'nv12' },
   h264_qsv: { capture: ['-global_quality', '21', '-maxrate', '24M', '-bf', '0'], file: ['-global_quality', '19'], format: 'nv12' },
@@ -78,6 +79,16 @@ export function pickEncoder() {
     return 'libx264';
   })();
   return chosen;
+}
+
+let hevcProbe;
+/** Only capture may use HEVC. Keep editor exports and compatibility copies in H.264. */
+export async function pickCaptureEncoder(compact) {
+  const standard = await pickEncoder();
+  if (!compact || standard !== 'h264_nvenc') return standard;
+  hevcProbe ??= run([...captureArgs({ encoder: 'hevc_nvenc', fps: 60, limit: ['-frames:v', '8'] }),
+    '-f', 'mpegts', '-']).then(() => 'hevc_nvenc', () => standard);
+  return hevcProbe;
 }
 
 function videoSource({ encoder, fps, window, screens }) {

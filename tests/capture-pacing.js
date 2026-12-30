@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
 import { Capture, ReplayBuffer } from '../src/main/capture.js';
-import { pickEncoder } from '../src/main/ffmpeg.js';
+import { pickCaptureEncoder } from '../src/main/ffmpeg.js';
 
-const encoder = await pickEncoder();
+const encoder = await pickCaptureEncoder(process.argv.includes('--compact'));
 const capture = new Capture({ encoder, fps: 60, tracks: ['pc', 'mic'] });
 const replay = new ReplayBuffer(10);
 capture.on('data', (bytes) => replay.push(bytes));
@@ -29,6 +29,8 @@ for (let i = 0; i < data.length; i += 188) {
   times.push(((data[p] & 14) * 2 ** 29 + data[p + 1] * 2 ** 22 + (data[p + 2] >> 1) * 32768
     + data[p + 3] * 128 + (data[p + 4] >> 1)) / 90);
 }
+// B-frames arrive in decode order. Check the order shown on screen.
+times.sort((a, b) => a - b);
 const gaps = times.slice(1).map((t, i) => t - times[i]);
 const fps = 1000 * gaps.length / (times.at(-1) - times[0]);
 console.log({ encoder, frames: times.length, fps, longestGapMs: Math.max(...gaps) });
