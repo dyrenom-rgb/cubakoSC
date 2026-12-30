@@ -51,7 +51,7 @@ async function openFileMenu() {
     { label: 'New project', hint: 'Ctrl+N', run: newProject },
     { label: 'Open project', hint: 'Ctrl+O', run: openProject },
     { label: 'Show projects folder', run: () => attempt(ask('openFolder', 'projects')) },
-    { label: 'Import video or audio', run: importFiles },
+    { label: 'Import video, image or audio', run: importFiles },
     ...(recent.length ? [null, 'Recent edits', ...recent.map(({ name, modified }) => ({ label: name.replace(/\.[^.]+$/, ''), title: name, hint: when(modified), run: () => open(name) }))] : []),
     null,
     { label: 'Guide', hint: 'F1', run: guide },
@@ -65,7 +65,7 @@ function about() {
     .map((x) => h('p', {}, x))), [h('button', { onclick: () => attempt(ask('openLicences')) }, 'Licenses'), h('button.primary', { onclick: () => d.close() }, 'Close')]);
 }
 async function newProject() {
-  const names = await pickMedia('New project', 'Create project');
+  const names = await pickMedia('New project', 'Create project', { kinds: ['video', 'image'] });
   if (names) await projectFrom(names);
 }
 async function projectFrom(names) {
@@ -245,11 +245,15 @@ grid.addEventListener('contextmenu', (e) => {
     { label: 'Show library folder', run: () => attempt(ask('openFolder', 'library')) }, { label: 'Show projects folder', run: () => attempt(ask('openFolder', 'projects')) }]);
   // On one of several selected files the menu is for all of them, otherwise only for the file under the mouse.
   if (picked.has(name) && picked.size > 1) {
-    const videos = [...picked].filter((n) => items.find((i) => i.name === n)?.kind === 'video');
-    return openMenu(e, [`${picked.size} selected`, ...(videos.length ? [{ label: videos.length === 1 ? 'New project from the video' : `New project from ${videos.length} videos`, run: () => projectFrom(videos) }] : []),
+    const visual = [...picked].filter((n) => ['video', 'image'].includes(items.find((i) => i.name === n)?.kind));
+    const allVideo = visual.every((n) => items.find((i) => i.name === n)?.kind === 'video');
+    const allImage = visual.every((n) => items.find((i) => i.name === n)?.kind === 'image');
+    const projLabel = visual.length === 1 ? `New project from the ${allImage ? 'image' : 'video'}`
+      : `New project from ${visual.length} ${allVideo ? 'videos' : allImage ? 'images' : 'items'}`;
+    return openMenu(e, [`${picked.size} selected`, ...(visual.length ? [{ label: projLabel, run: () => projectFrom(visual) }] : []),
       { label: 'Rename', run: () => renamePicked() }, { label: 'Move to folder', run: () => movePicked() }, { label: 'Clear selection', hint: 'Esc', run: unpick }, null, { label: 'Delete', hint: 'Delete', run: () => trashPicked() }]);
   }
-  openMenu(e, [{ label: 'Open', run: () => open(name) }, ...(item.kind === 'video' ? [{ label: 'New project from this video', run: () => projectFrom([name]) }] : []), { label: 'Show in folder', run: () => attempt(ask('reveal', name)) }, null,
+  openMenu(e, [{ label: 'Open', run: () => open(name) }, ...(['video', 'image'].includes(item.kind) ? [{ label: `New project from this ${item.kind}`, run: () => projectFrom([name]) }] : []), { label: 'Show in folder', run: () => attempt(ask('reveal', name)) }, null,
     { label: 'Rename', run: () => rename(name, name.replace(/\.[^.]+$/, '')) }, { label: 'Move to folder', run: () => movePicked([name]) }, { label: picked.has(name) ? 'Deselect' : 'Select', run: () => pick(name) }, null,
     { label: 'Delete', run: () => trashPicked([name]) }]);
 });
@@ -509,6 +513,7 @@ function openSettings() {
     h('h3', {}, 'Shortcuts'), keyRow('snip', 'Snip an area'), keyRow('screen', 'Screenshot the screen the mouse is on'), keyRow('record', 'Start or stop recording'), keyRow('replay', 'Save replay'),
     h('div.row', {}, h('span', {}, 'Editing'), h('button', { onclick: openShortcuts }, 'Editing shortcuts')),
     h('h3', {}, 'Recording'), flag('pcAudio', 'Record desktop sound'), flag('mic', 'Record microphone'), h('div.row', {}, h('span', {}, 'Smoothness'), fps),
+    flag('replayLimit30', 'Limit instant replay to 30 fps to reduce GPU use'),
     h('h3', {}, 'On-screen indicators'), badgeRow('recordBadge', 'While recording'), badgeRow('replayBadge', 'While instant replay is on'),
     h('div.row', {}, h('span', {}, 'They never appear in your videos.'), moveButton),
     h('h3', {}, 'Storage'), folderRow('folder', 'Videos', () => state.settings.folder), folderRow('shotFolder', 'Screenshots', () => state.shotFolder), folderRow('projectFolder', 'Projects', () => state.projectFolder),

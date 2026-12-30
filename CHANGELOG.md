@@ -2,6 +2,16 @@
 
 Versions follow [Semantic Versioning](https://semver.org). While the first number is 0, anything may still change.
 
+## 0.5.1
+
+- Video encoding continues during short interruptions in audio delivery.
+- Under Settings > Recording, you can limit Instant Replay to 30 fps while recording at 60 fps. The limit starts off.
+
+## 0.5.0
+
+- Add images to video timelines, trim their duration and position them over the picture.
+- Blur parts of a video and adjust where and when the blur appears.
+
 ## 0.4.0
 
 - Copy, cut and paste anything on the timeline: clips, sounds, video and audio layers, texts and annotations. It can be pasted in another video too.

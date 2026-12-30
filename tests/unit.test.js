@@ -401,3 +401,35 @@ test('every cut piece has a colour of its own that it keeps', () => {
   tl.tintLayers(list, [0]);
   assert.equal(new Set(list.map((x) => x.tint)).size, 3);
 });
+
+test('still images and video blurs carry over and build valid FFmpeg export graphs', () => {
+  const src = { srcW: 1920, srcH: 1080 }, a = g.frameOnSource({ ...src, crop: g.FULL }), b = g.frameOnSource({ ...src, crop: g.cropForRatio(1, 1920, 1080), ratio: 1 });
+  const moved = g.carryOver({ texts: [], layers: [], paints: [], blurs: [{ id: 1, at: 0, len: 3, x: 0.4, y: 0.4, w: 0.2, h: 0.2, size: 2, scale: 1, angle: 0 }] }, a, b);
+  near(moved.blurs[0].w * b.w, 0.2 * 1920);
+  near(moved.blurs[0].h * b.h, 0.2 * 1080);
+
+  const bSmall = g.blurBox({ x: 0.2, y: 0.2, w: 0.3, h: 0.3, size: 2, scale: 1, angle: 0 }, 640, 360);
+  const bFull = g.blurBox({ x: 0.2, y: 0.2, w: 0.3, h: 0.3, size: 2, scale: 1, angle: 0 }, 1920, 1080);
+  assert.deepEqual([bSmall.sw, bSmall.sh], [bFull.sw, bFull.sh], 'blur cell counts match across preview and export sizes');
+
+  const vidInfo = { width: 1280, height: 720, duration: 5, matrix: 'bt709', tracks: [], mono: [] };
+  const imgInfo = { width: 1600, height: 900, duration: 5, still: true, matrix: 'bt709', tracks: [], mono: [] };
+  const args = exportArgs({
+    clips: [
+      { file: 'v.mp4', info: vidInfo, start: 0, end: 3, crop: g.FULL, audio: { pc: g.SOUND, mic: g.SOUND } },
+      { file: 'pic.png', info: imgInfo, start: 0, end: 4, crop: g.FULL, audio: { pc: g.SOUND, mic: g.SOUND } },
+    ],
+    layers: [{ file: 'logo.png', info: imgInfo, start: 0, end: 2, at: 1, x: 0.1, y: 0.1, w: 0.2, audio: g.SOUND }],
+    blurs: [
+      { at: 0.5, len: 2, x: 0.2, y: 0.2, w: 0.3, h: 0.2, size: 3, scale: 1, angle: 0 },
+      { at: 1, len: 2, x: 0.5, y: 0.5, w: 0.2, h: 0.2, size: 2, scale: 1, angle: 25 },
+    ],
+    edit: { ratio: 'free', fit: false, sound: { pc: true, mic: true }, volume: { pc: 1, mic: 1 } },
+    output: { format: 'mp4', fps: 30 }, encoder: 'libx264', out: 'out.mp4',
+  });
+  const fc = args[args.indexOf('-filter_complex') + 1];
+  assert.match(fc, /loop=loop=-1:size=1:start=0.*trim=duration=4\.0000/);
+  assert.match(fc, /format=yuva420p,setsar=1,loop=loop=-1:size=1:start=0/);
+  assert.match(fc, /enable='between\(t,0\.5000,2\.5000\)'/);
+  assert.match(fc, /rotate=.*enable='between\(t,1\.0000,3\.0000\)'/);
+});

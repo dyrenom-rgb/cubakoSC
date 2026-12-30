@@ -21,6 +21,7 @@ const VALID = {
   pcAudio: (v) => typeof v === 'boolean',
   mic: (v) => typeof v === 'boolean',
   fps: (v) => v === 30 || v === 60,
+  replayLimit30: (v) => typeof v === 'boolean',
   recordBadge: place,
   replayBadge: place,
   recordTarget: (v) => typeof v === 'string' && v.length > 0 && v.length < 64,
@@ -70,6 +71,7 @@ export function loadSettings() {
     pcAudio: true,
     mic: false,
     fps: 60,
+    replayLimit30: false,
     // Where each on-screen indicator sits: 0..1 across the main monitor.
     recordBadge: { show: true, x: 1, y: 0 },
     replayBadge: { show: true, x: 1, y: 0 },

@@ -12,7 +12,8 @@ const KINDS = { '.mp4': 'video', '.mov': 'video', '.webm': 'video', '.gif': 'ima
 const kindOf = (name) => KINDS[path.extname(name).toLowerCase()];
 /** Everything in a timeline that plays a file. */
 const pieces = (edit) => [...edit.clips, ...(edit.layers ?? []), ...(edit.audios ?? [])];
-export const VIDEO_EXTENSIONS = ['mp4', 'mov', 'webm'], AUDIO_EXTENSIONS = ['mp3', 'wav', 'm4a', 'ogg', 'opus', 'flac'];
+export const VIDEO_EXTENSIONS = ['mp4', 'mov', 'webm'], IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg'], AUDIO_EXTENSIONS = ['mp3', 'wav', 'm4a', 'ogg', 'opus', 'flac'];
+export const STILL_DURATION = 5;
 /** Everything the library can hold. */
 export const isMedia = (file) => !!kindOf(file);
 const EDIT_FILE = (name) => path.join(app.getPath('userData'), 'edits', `${name}.json`);
@@ -105,7 +106,10 @@ export class Library {
   async info(name) {
     const file = this.file(name);
     const key = `${name}|${(await fs.stat(file)).mtimeMs}`;
-    if (!this.infos.has(key)) this.infos.set(key, await probe(file));
+    if (!this.infos.has(key)) {
+      const i = await probe(file);
+      this.infos.set(key, kindOf(name) === 'image' ? { ...i, still: true, duration: i.duration || STILL_DURATION, tracks: [], mono: [] } : i);
+    }
     return this.infos.get(key);
   }
 
@@ -215,7 +219,7 @@ export class Library {
   async newProject(names) {
     const clips = [];
     for (const name of names) clips.push(newClip(clips.length + 1, name, (await this.info(name)).duration));
-    if (!clips.length) throw new Error('Choose at least one video.');
+    if (!clips.length) throw new Error('Choose at least one video or image.');
     return this.create(this.newFile('Project', '.cubakosc', this.projects), (tmp) => fs.writeFile(tmp, JSON.stringify(newEdit(clips))));
   }
 
@@ -291,7 +295,10 @@ export class Library {
     return this.pending.get(out);
   }
   async thumb(name) {
-    if (/\.(cubakosc|screenit)$/i.test(name)) return this.thumb((await this.loadEdit(name)).clips[0].name);
+    if (/\.(cubakosc|screenit)$/i.test(name)) {
+      const edit = await this.loadEdit(name), first = edit.clips.find((c) => !c.gap) ?? edit.clips[0];
+      return this.thumb(first.name);
+    }
     if (kindOf(name) === 'image' && existsSync(this.file(name)) && existsSync(LOOK_FILE(name))) return LOOK_FILE(name);
     if (kindOf(name) === 'audio') {
       return this.derived(name, 'thumb', '.jpg', (f) => ['-i', f, '-filter_complex', '[0:a:0]aformat=channel_layouts=mono,showwavespic=s=480x110:colors=0xe9efec:scale=sqrt[w];color=c=0x2b2b2b:s=480x270[b];[b][w]overlay=0:80,scale=out_range=full,format=yuvj420p', '-frames:v', '1', '-q:v', '4']);
@@ -299,6 +306,9 @@ export class Library {
     return this.derived(name, 'thumb', '.jpg', (f) => ['-i', f, '-frames:v', '1', '-vf', "scale='min(480,iw)':-2:out_range=full,format=yuvj420p", '-q:v', '4']);
   }
   strip(name) {
+    if (kindOf(name) === 'image') {
+      return this.derived(name, 'strip', '.jpg', (f) => ['-i', f, '-frames:v', '1', '-vf', 'scale=120:68:force_original_aspect_ratio=increase,crop=120:68,scale=out_range=full,format=yuvj420p', '-q:v', '5']);
+    }
     return this.derived(name, 'strip', '.jpg', async (f) => {
       const { duration } = await this.info(name);
       return ['-skip_frame', 'nokey', '-i', f, '-vf', `tpad=stop_mode=clone:stop_duration=${Math.ceil(duration) + 1},fps=${(20 / Math.max(0.5, duration)).toFixed(5)}:start_time=0,scale=120:68:force_original_aspect_ratio=increase,crop=120:68,tile=20x1,scale=out_range=full,format=yuvj420p`, '-frames:v', '1', '-q:v', '5'];

@@ -137,6 +137,7 @@ export class Recorder extends EventEmitter {
       }
       if (this.settings.replayOn && !this.replay) {
         const mine = this.replay = this.session({
+          fps: this.settings.replayLimit30 ? 30 : this.settings.fps,
           onStart: () => mine.buffer.nextPart(),
           onData: (d) => mine.buffer.push(d),
           // Footage of two sizes cannot share a file, so start over at the new size.

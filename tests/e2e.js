@@ -24,7 +24,9 @@ if (!part) {
     c.stderr.on('data', (d) => { out += d; });
     c.on('close', (code) => { console.log(`--- ${p}: ${code ? 'FAILED' : 'passed'}\n${out.trim()}`); resolve(code); });
   });
-  const results = await Promise.all(['capture', 'signs', 'panels', 'audio', 'mic', 'editor', 'timeline', 'layers', 'image', 'design', 'tools', 'sound', 'playback', 'cuts'].map(runPart));
+  const results = await Promise.all(['panels', 'editor', 'timeline', 'layers', 'image', 'design', 'tools', 'playback', 'cuts'].map(runPart));
+  // Windows limits simultaneous captures. Keep audio devices and screen sessions isolated.
+  for (const name of ['capture', 'signs', 'audio', 'mic', 'sound']) results.push(await runPart(name));
   results.push(await runPart('library')); // moves the real mouse, so it runs alone
   process.exit(results.some(Boolean) ? 1 : 0);
 }
@@ -103,7 +105,7 @@ const parts = {
     await wait(4000);
     // Cut both captures off, the way a display change does. They must carry on in the same file.
     const pid = await app.evaluate(() => process.pid);
-    const { stdout } = await exec('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='ffmpeg.exe' AND ParentProcessId=${pid}" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; $_.ProcessId }`]);
+    const { stdout } = await exec('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name='ffmpeg.exe' AND ParentProcessId=${pid}" | Where-Object { $_.CommandLine -match 'ddagrab|gfxcapture' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force; $_.ProcessId }`]);
     assert.equal(stdout.trim().split(/\s+/).length, 2);
     await wait(4500);
     await press(keys[2]);
@@ -238,7 +240,12 @@ const parts = {
     const set = (key, value) => ask('set', [key, value]);
 
     // Instant replay shows its sign, in the corner that is chosen.
+    await set('replayLimit30', true);
     await set('replayOn', true);
+    const rates = () => app.evaluate(() => process._getActiveHandles()
+      .filter((h) => /ffmpeg/i.test(h.spawnfile ?? ''))
+      .flatMap((h) => h.spawnargs.map((arg) => /framerate=(\d+)/.exec(arg)?.[1]).filter(Boolean)).sort());
+    assert.deepEqual(await rates(), ['30']);
     let b = await until('replay sign', () => signAt('replay'));
     await wait(300);
     b = await signAt('replay');
@@ -288,6 +295,7 @@ const parts = {
 
     // Recording and saving a replay at once.
     await ask('record');
+    assert.deepEqual(await rates(), ['30', '60']);
     b = await until('recording sign', () => signAt('record'));
     await wait(300);
     b = await signAt('record');
@@ -786,7 +794,7 @@ const parts = {
     } });
     await page.click('[aria-label="Open Alpha"]');
     await until('five clips', async () => await page.locator('.clip').count() === 5);
-    await page.click('.tabs >> text="Annotate"');
+    await page.click('.tool-list >> text="Annotate"');
     const known = await files(/^Edit.*mp4$/);
     await page.click('text="Export" >> nth=-1');
     const both = await until('second export', async () => (await files(/^Edit.*mp4$/)).filter((f) => !known.includes(f)), 40000);
@@ -1058,6 +1066,14 @@ const parts = {
     await page.click('.menu >> text="Settings"');
     await wait(300);
     await snap('settings');
+    const limitReplay = page.locator('label').filter({ hasText: 'Limit instant replay' });
+    await limitReplay.click();
+    await until('replay cap saved', async () => {
+      const { settings } = await ask('state');
+      return settings.replayLimit30 && settings.fps === 60;
+    });
+    await limitReplay.click();
+    await until('replay cap off', async () => !(await ask('state')).settings.replayLimit30);
     // Numpad shortcuts: refused with Num Lock off, taken alone or with modifiers, and they really fire.
     const row = page.locator('.key').nth(3);
     const type = (init) => row.evaluate((b, i) => { b.focus(); b.click(); b.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...i })); }, init);
@@ -1259,20 +1275,44 @@ const parts = {
     await page.click('[aria-label="Open Clip"]');
     await page.waitForSelector('.ruler');
     await wait(400);
+    // Video tools match the picture editor: Crop, Select, Arrow, Shapes, Annotate (Brush + Eraser only), Text, Blur, Sound.
+    assert.deepEqual(await page.locator('.video-tools button').allTextContents(), ['Crop', 'Select', 'Arrow', 'Shapes', 'Annotate', 'Text', 'Blur', 'Sound']);
+    await page.click('.video-tools [data-tool=paint]');
+    assert.deepEqual(await page.locator('[aria-label="Annotate tool"] button').allTextContents(), ['Brush', 'Eraser']);
+
     await page.keyboard.press('u');
     await pull('.glass', [0.1, 0.15], [0.35, 0.55]);
+    await page.keyboard.press('u'); // deselect previous shape before picking the next shape, just like the picture editor
     await page.click('[data-shape=oval]:visible');
     await pull('.glass', [0.45, 0.15], [0.6, 0.5], 'Shift');
+    await page.keyboard.press('u');
     await page.click('[data-shape=star]:visible');
     await page.click('.shapes >> text="Filled" >> visible=true');
     await pull('.glass', [0.7, 0.15], [0.9, 0.55]);
-    let strokes = (await saved('Clip.mp4')).paints[0].strokes;
-    assert.deepEqual(strokes.map((s) => s.shape), ['rect', 'oval', 'star']);
+    // Arrow and Blur on video.
+    await page.keyboard.press('a');
+    await pull('.glass', [0.15, 0.75], [0.4, 0.65]);
+    await page.keyboard.press('Shift+B');
+    await pull('.glass', [0.5, 0.65], [0.75, 0.85]);
+    await page.locator('[aria-label=Strength]').fill('4');
+    await page.locator('[aria-label=Rotation]').fill('15');
+    let clipEdit = await saved('Clip.mp4');
+    let strokes = clipEdit.paints[0].strokes;
+    assert.deepEqual(strokes.map((s) => s.shape ?? s.tool), ['rect', 'oval', 'star', 'arrow']);
+    assert.equal(clipEdit.blurs.length, 1);
+    assert.deepEqual([clipEdit.blurs[0].size, clipEdit.blurs[0].angle], [4, 15]);
     const [a, b] = strokes[1].points;
     assert.ok(Math.abs((b[0] - a[0]) * 16 / 9 - (b[1] - a[1])) < 0.01, 'Shift draws a circle');
+    // Select tool selects and scales/rotates an existing shape; eraser removes shapes/arrows but leaves blurs.
+    await page.keyboard.press('v');
+    await page.mouse.click(...await spot('.glass', 0.1, 0.35));
+    assert.equal(await page.locator('.handles').isVisible(), true, 'Select shows handles on video shapes');
     await page.keyboard.press('Shift+E');
     await page.mouse.click(...await spot('.glass', 0.1, 0.35));
-    assert.equal((await saved('Clip.mp4')).paints[0].strokes.length, 2);
+    await page.mouse.click(...await spot('.glass', 0.62, 0.75)); // over blur: must keep blur
+    clipEdit = await saved('Clip.mp4');
+    assert.equal(clipEdit.paints[0].strokes.length, 3);
+    assert.equal(clipEdit.blurs.length, 1, 'eraser leaves blurs alone');
     await page.keyboard.press('u');
     await snap('design-video');
     await page.keyboard.press('t');
@@ -1284,7 +1324,34 @@ const parts = {
     await snap('design-video-bottom');
     await dock('Detach');
     await snap('design-video-float');
-    step('video: shapes, text looks and the same panel');
+    await dock('Move to the right');
+    await page.click('[aria-label="Back to library"]');
+    step('video: unified tools, shapes, arrow, blur, select handles, text looks and movable panel');
+
+    // Projects can mix videos and images on the timeline, plus image layers and blur export!
+    await page.click('text="File"');
+    await page.click('.menu >> text="New project"');
+    await page.click('.picker button:has-text("Clip")');
+    await page.click('.picker button:has-text("Picture")');
+    await page.click('text="Create project"');
+    await until('mixed project open', async () => await page.locator('.clip').count() === 2);
+    assert.equal(await page.locator('.clip.still').count(), 1, 'still image clip on timeline');
+    // Add Picture as an image overlay layer too, plus a blur.
+    await page.click('text="+ Add layer"');
+    await page.click('.menu >> text="Image"');
+    await page.click('.picker button:has-text("Picture")');
+    await page.click('dialog >> text="Add layer"');
+    await page.waitForSelector('.piece.layer');
+    await page.keyboard.press('Shift+B');
+    await pull('.glass', [0.2, 0.2], [0.45, 0.45]);
+    assert.equal(await page.locator('.piece.blur').count(), 1, 'blur row on timeline');
+    await snap('design-mixed-project');
+    const had = await files(/^Edit.*mp4$/);
+    await page.click('text="Export" >> nth=-1');
+    const [mixedOut] = await until('mixed project exported', async () => (await files(/^Edit.*mp4$/)).filter((f) => !had.includes(f)), 40000);
+    const mixedInfo = await probe(path.join(lib, mixedOut));
+    assert.ok(Math.abs(mixedInfo.duration - 8) < 0.2, `mixed project duration ${mixedInfo.duration}`);
+    step(`mixed video+image project exported (${mixedInfo.duration.toFixed(1)}s)`);
   },
   async tools() {
     await run(['-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=6', '-f', 'lavfi', '-i', 'sine=440:d=6', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-y', path.join(lib, 'Clip.mp4')]);
@@ -1895,7 +1962,7 @@ const parts = {
     e1 = await edit();
     const { len: l0, at: a0 } = e1.texts[0];
     assert.ok(Math.abs(e1.texts[1].at - a0 - l0) < 1e-6 && Math.abs(l0 + e1.texts[1].len - 3) < 1e-6, 'the two halves meet');
-    await page.click('.tabs >> text="Annotate"');
+    await page.click('.tool-list >> text="Annotate"');
     const glass = await box('.glass');
     await page.mouse.move(glass.x + 40, glass.y + 40); await page.mouse.down(); await page.mouse.move(glass.x + 120, glass.y + 90, { steps: 5 }); await page.mouse.up();
     assert.equal(await n('paint'), 1);
@@ -1967,7 +2034,7 @@ const parts = {
     await altDrag(micBar, scale);
     assert.equal(await n('audio'), tunes + 1);
     e1 = await edit();
-    await page.click('.tabs >> text="Text"');
+    await page.click('.tool-list >> text="Text"');
     await rulerAt(e1.texts[0].at + 0.2);
     const g2 = await box('.glass'), before2 = e1.texts.length;
     await altDrag({ x: g2.x + e1.texts[0].x * g2.width - 5, y: g2.y + e1.texts[0].y * g2.height - 5, width: 10, height: 10 }, 0, -g2.height * 0.3);

@@ -63,12 +63,12 @@ const TOPICS = (keys) => ({
   'Guides and snapping': [p(`Guides, above the picture, shows a grid (${keys.grid}), safe zones (${keys.safe}) and centre lines (${keys.centre}). They are never in the export. For tall video the safe zone leaves out the parts that phone apps usually cover.`),
     p('Text and video layers catch on the middle, the edges and the guides that show. A red line says what they caught on. Hold Ctrl to move freely.')],
   'Editing shortcuts': [p('Every editing key can be changed: open Settings, Editing shortcuts. Click a key and press the new one.')],
-  'Crop and ratio': [p('Open the Frame tab. Pick a ratio, then drag the box on the picture to choose what stays in view.'),
+  'Crop and ratio': [p('Pick Crop in the tools panel. Choose a ratio, then drag the box on the picture to choose what stays in view.'),
     p('Crop to fill cuts away what does not fit. Fit with bars keeps the whole picture and adds black bars.')],
   'Layers and sound': [p('The timeline is a stack. What is higher covers what is below it.'),
-    steps('Press + Add layer at the left of the timeline and choose Video.', 'Drag the video on the picture to place it, and its corner to resize it.', 'Drag its bar in the timeline to choose when it appears, and the ends of the bar to trim it.'),
-    p('For music or a voice-over, press + Add layer and choose Audio. Drag its bar to move it, drag the ends to trim it, press ' + keys.split + ' to split it, and set its volume and fades in the Sound tab.'),
-    p('Desktop is what you hear from the PC. It and Microphone have their own rows. The switches silence a whole row. Click one piece of sound to change only that piece, in the Sound tab. Delete silences it.'),
+    steps('Press + Add layer at the left of the timeline and choose Video or Image.', 'Drag the layer on the picture to place it, and its corner to resize it.', 'Drag its bar in the timeline to choose when it appears, and the ends of the bar to trim it. Images can also be added as clips in a project or on the main timeline.'),
+    p('For music or a voice-over, press + Add layer and choose Audio. Drag its bar to move it, drag the ends to trim it, press ' + keys.split + ' to split it, and set its volume and fades in the Sound tool.'),
+    p('Desktop is what you hear from the PC. It and Microphone have their own rows. The switches silence a whole row. Click one piece of sound to change only that piece, in Sound. Delete silences it.'),
     p('The bars at the right of the timeline show how loud it is while it plays, left and right, in decibels. The number is the loudest moment; click it to start again. If it goes above 0, lower a volume.')],
   'Export and frames': [p('Export saves the whole timeline as an MP4 video or a GIF.'),
     p(`Save to decides where exports go: your ${NAME} folder, a folder you choose, or a question each time.`),
@@ -76,8 +76,8 @@ const TOPICS = (keys) => ({
   'Moving the tools panel': [p('Drag the bar at the top of the tools panel. Let go near the left, right, top or bottom to place it there, or anywhere else to let it float. Drag the corner of a floating panel to size it. Double-click the bar to put it back on the right.'), p('The button on the bar does the same without dragging. The video and the picture editor each remember their own place.')],
   'Panel sizes': [p('Drag the inner edge of the tools panel, the top edge of the timeline, or the line under a row\u2019s name at the left of the timeline. Rows of the same kind share one height. Double-click an edge to reset it.')],
   Text: [steps('Press + Add layer and choose Text, or press ' + keys.addText + '.', 'Type in the Text tab. Click the font to see them all, or type to search. The font you pick is kept for the next text, also in another video.', 'Outline, Shadow and Background each have a switch, a colour and an amount.', 'Drag the text on the picture to place it. Drag its bar in the timeline to choose when it shows.')],
-  Annotate: [p('Annotations are one layer on top of everything, for circling and pointing things out.'),
-    steps('Press + Add layer and choose Annotate.', 'Draw on the picture. Brush draws, Shapes adds rectangles, ovals, lines, stars and more, Eraser removes what you touch. The ring shows the size: hold Shift and turn the wheel to change it.', 'Drag the ends of the Annotations bar in the timeline so the drawing only shows when you need it.')],
+  Annotate: [p('Pick Arrow, Shapes, Annotate or Blur from the tools panel, just like in the picture editor. Use Select to pick up, move, scale or rotate anything you drew.'),
+    steps('Arrow drags from tail to point. Shapes adds rectangles, ovals, lines, triangles, stars, speech bubbles and more, as an outline or filled. Hold Shift for circles, squares or straight lines.', 'Annotate has a Brush for drawing freely and an Eraser that takes away strokes, shapes and arrows it touches. The ring shows the size: hold Shift and turn the wheel to change it.', 'Blur hides a moving region of the video. Set its strength, size and rotation, and drag its bar in the timeline to choose when it shows.')],
 });
 
 export function openGuide(keys) {

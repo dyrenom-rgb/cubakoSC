@@ -10,14 +10,34 @@ export class Deck {
     this.video = document.createElement('video');
     this.video.preload = 'auto';
     this.video.playsInline = true;
-    host?.prepend(this.video); // below the picture and its handles
+    this.img = document.createElement('img');
+    this.img.className = 'still-media';
+    this.img.alt = '';
+    host?.prepend(this.video, this.img); // below the picture and its handles
     const gainOf = (el) => { const g = audio.createGain(); audio.createMediaElementSource(el).connect(g).connect(out); return g; };
     this.gain = gainOf(this.video);
     // Sound that does not come from the video element itself plays alongside it.
     this.sides = ['pc', 'mic'].map((track) => { const el = new Audio(); return { track, el, gain: gainOf(el), url: null }; });
     this.name = this.clip = null;
+    this.isStill = false;
   }
   load(clip, time) {
+    const still = !!this.infos.get(clip.name)?.still;
+    if (still) {
+      if (!this.isStill) { this.pause(); this.video.removeAttribute('src'); this.video.load(); }
+      this.isStill = true;
+      if (this.name !== clip.name) {
+        this.name = clip.name;
+        this.tracks = [];
+        this.first = 'pc';
+        this.img.src = mediaUrl('media', clip.name);
+        this.img.decode().catch(() => {});
+      }
+      this.clip = clip;
+      this.route();
+      return;
+    }
+    if (this.isStill) { this.isStill = false; this.img.removeAttribute('src'); }
     if (this.name !== clip.name) {
       this.name = clip.name;
       this.video.src = mediaUrl(this.copied(clip.name) ? 'play' : 'media', clip.name);
@@ -33,7 +53,7 @@ export class Deck {
   /** Decides where each track is heard from: its cleaned copy, or the file. Browsers play only a file's first sound track, so a second one, the mic, plays apart. */
   route() {
     for (const s of this.sides) {
-      const at = this.tracks.indexOf(s.track), url = at < 0 ? null : this.cleaned(this.clip, s.track, at) ?? (at > 0 && s.track === 'mic' ? mediaUrl('mic', this.name) : null);
+      const at = this.isStill ? -1 : this.tracks.indexOf(s.track), url = at < 0 ? null : this.cleaned(this.clip, s.track, at) ?? (at > 0 && s.track === 'mic' ? mediaUrl('mic', this.name) : null);
       if (url === s.url) continue;
       s.url = url;
       s.el.pause();
@@ -41,11 +61,11 @@ export class Deck {
     }
   }
   /** Starts again from the file's playable copy, at the same moment. */
-  reload() { this.name = null; this.load(this.clip, this.video.currentTime); }
+  reload() { if (this.isStill) return; this.name = null; this.load(this.clip, this.video.currentTime); }
   /** True when this PC does not play the file: an error, no picture, no sound, or no movement for 3 seconds. */
   stuck(playing, passed) {
     const { video } = this;
-    if (!this.clip || !this.infos.get(this.name)?.width) return false;
+    if (!this.clip || this.isStill || !this.infos.get(this.name)?.width) return false;
     if (video.error || (this.host && video.readyState >= 1 && !video.videoWidth)) return true;
     const trying = playing && !video.ended && (!video.paused || video.seeking) && video.currentTime === this.last;
     this.still = trying ? this.still + passed : 0;
@@ -54,15 +74,19 @@ export class Deck {
     this.last = video.currentTime;
     return this.still > 3000 || this.mute > 1000;
   }
-  get ready() { return this.clip && this.video.readyState >= 2; }
+  get media() { return this.isStill ? this.img : this.video; }
+  get ready() { return this.clip && (this.isStill ? this.img.complete && this.img.naturalWidth > 0 : this.video.readyState >= 2); }
+  get seeking() { return !this.isStill && this.video.seeking; }
   loudness(level) {
     if (!this.clip) return;
+    if (this.isStill) { this.gain.gain.value = 0; for (const s of this.sides) s.gain.gain.value = 0; return; }
     this.route();
     this.gain.gain.value = this.sides.some((s) => s.track === this.first && s.url) ? 0 : level[this.first];
     for (const s of this.sides) s.gain.gain.value = s.url ? level[s.track] : 0;
   }
   /** `speed` is how many times as fast as normal. Voices keep their pitch. */
   play(speed = 1) {
+    if (this.isStill) return;
     for (const m of [this.video, ...this.sides.map((s) => s.el)]) if (m.playbackRate !== speed) m.playbackRate = speed;
     if (this.video.paused) this.video.play().catch(() => {});
     for (const { el, url } of this.sides) {
@@ -76,7 +100,9 @@ export class Deck {
     this.pause();
     for (const m of [this.video, ...this.sides.map((s) => s.el)]) { m.removeAttribute('src'); m.load(); }
     for (const g of [this.gain, ...this.sides.map((s) => s.gain)]) g.disconnect();
+    this.img.removeAttribute('src');
     this.video.remove();
+    this.img.remove();
   }
 }
 
@@ -109,7 +135,12 @@ export class Player {
     this.mark();
   }
   swap() { this.decks.reverse(); }
-  mark() { this.decks.forEach((d, i) => d.video.classList.toggle('front', i === 0)); }
+  mark() {
+    this.decks.forEach((d, i) => {
+      d.video.classList.toggle('front', i === 0 && !d.isStill);
+      d.img.classList.toggle('front', i === 0 && d.isStill);
+    });
+  }
   pause() { for (const d of [...this.decks, ...this.layers.values()]) d.pause(); }
   /** Keeps every video and audio layer at the moment `t`, loading each a little before it is needed. */
   follow(layers, t, playing, speed = 1) {
@@ -120,6 +151,11 @@ export class Player {
       if (!d) {
         if (at < -1.5 || at > l.end - l.start) continue;
         this.layers.set(l.id, d = new Deck(this, l.w === undefined ? null : this.stage, this.infos)); // audio has no picture to show
+      }
+      if (this.infos.get(l.name)?.still) {
+        if (d.clip?.id !== l.id) d.load(l);
+        d.clip = l;
+        continue;
       }
       const want = l.start + Math.min(Math.max(0, at), l.end - l.start - 0.02);
       const off = Math.abs(d.video.currentTime - want);

@@ -112,7 +112,7 @@ export function frameOnSource({ srcW, srcH, crop, ratio = null, fit = false }) {
  * picture. Positions are fractions of the frame; text and brush sizes are fractions of its height, layer widths of its width.
  * What was on the frame stays reachable: when its place is cut off, it waits at the nearest edge.
  */
-export function carryOver({ texts, layers, paints = [] }, a, b) {
+export function carryOver({ texts, layers, paints = [], blurs = [] }, a, b) {
   const within = (was, now, lo, hi) => (was >= lo && was <= hi ? clamp(now, lo, hi) : now);
   const x = (v) => (a.x + v * a.w - b.x) / b.w, y = (v) => (a.y + v * a.h - b.y) / b.h, tall = a.h / b.h;
   return {
@@ -122,6 +122,19 @@ export function carryOver({ texts, layers, paints = [] }, a, b) {
       return { ...l, w, x: within(l.x + l.w / 2, x(l.x) + w / 2, 0.03, 0.97) - w / 2, y: within(l.y, y(l.y), 0, 0.9) };
     }),
     paints: paints.map((p) => ({ ...p, strokes: p.strokes.map((s) => ({ ...s, size: s.size * tall, points: s.points.map(([px, py]) => [x(px), y(py)]) })) })),
+    blurs: blurs.map((u) => ({ ...u, x: x(u.x), y: y(u.y), w: (u.w * a.w) / b.w, h: (u.h * a.h) / b.h })),
+  };
+}
+
+/** Pixel box and downscaled cell count for a video blur `{ x, y, w, h, size, scale, angle }`, shared by preview and export. */
+export function blurBox(b, width, height) {
+  const s = b.scale ?? 1, w = b.w * width * s, h = b.h * height * s;
+  const cx = (b.x + b.w / 2) * width, cy = (b.y + b.h / 2) * height;
+  const unit = Math.max(width, height) / 320;
+  const cell = Math.max(unit * 4, (b.size ?? 2) * unit * 3);
+  return {
+    cx, cy, w, h, a: ((b.angle ?? 0) * Math.PI) / 180, angle: b.angle ?? 0,
+    sw: Math.max(1, Math.round(w / cell)), sh: Math.max(1, Math.round(h / cell)),
   };
 }
 
@@ -165,7 +178,7 @@ export const clipLength = (c) => c.end - c.start;
 export const newClip = (id, name, duration) => ({ id, name, start: 0, end: duration, audio: { pc: { ...SOUND }, mic: { ...SOUND } }, });
 export const newEdit = (clips) => ({
   clips, crops: Object.fromEntries(clips.map((c) => [c.name, { ...FULL }])), ratio: 'free', fit: false,
-  sound: { pc: true, mic: true }, volume: { pc: 1, mic: 1 }, layers: [], audios: [], texts: [], paints: [], markers: [], span: null,
+  sound: { pc: true, mic: true }, volume: { pc: 1, mic: 1 }, layers: [], audios: [], texts: [], paints: [], blurs: [], markers: [], span: null,
 });
 /** Brings timelines saved by earlier versions up to date: one volume per clip became one per track, and effects and transitions are gone. */
 export function upgradeEdit(edit) {

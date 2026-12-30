@@ -3,7 +3,8 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { isSilent, clipLength, contain, cropPixels, even, layerRect, outputLayout, RATIOS, startOf, totalLength } from '../shared/geometry.js';
+import { blurBox, isSilent, clipLength, contain, cropPixels, even, layerRect, outputLayout, RATIOS, startOf, totalLength } from '../shared/geometry.js';
+import { reachOf } from '../shared/shape.js';
 
 /** A file that comes with the app: beside it once installed, in the project while it is being built. */
 export const shipped = (name, own) => [process.resourcesPath && path.join(process.resourcesPath, name), path.join(import.meta.dirname, own)].find((p) => p && existsSync(p));
@@ -98,25 +99,26 @@ function videoSource({ encoder, fps, window, screens }) {
       + (tooBig ? ',scale=4096:4096:force_original_aspect_ratio=decrease:force_divisible_by=2' : '') + `,format=${encoder.format ?? encoder.stacked ?? 'bgra'}`].join(';');
 }
 
+/** Encode the screen once. Silent captures can use this stream directly. */
+export function captureArgs({ encoder, fps, window, screens = [{ adapter: 0, index: 0 }], limit = [] }) {
+  const e = ENCODERS[encoder];
+  const source = videoSource({ encoder: e, fps, window, screens });
+  return ['-f', 'lavfi', '-i', source, '-map', '0:v', ...limit, '-c:v', encoder, ...e.capture, '-g', String(fps)];
+}
+
 /**
  * Screen in, encoded H.264/AAC out (container is the caller's choice).
  * Sound arrives on stdin as 48 kHz float, 4 channels: PC left/right, mic left/right.
+ * Copy already encoded video from fd 3 without decoding it.
  */
-export function captureArgs({ encoder, fps, window, screens = [{ adapter: 0, index: 0 }], tracks, limit = [] }) {
-  const e = ENCODERS[encoder];
-  const source = videoSource({ encoder: e, fps, window, screens });
-  const args = ['-f', 'lavfi', '-i', source];
-  if (tracks.length) {
-    const pan = { pc: 'c0=c0|c1=c1', mic: 'c0=c2|c1=c3' };
-    args.push('-probesize', '32', '-analyzeduration', '0', '-thread_queue_size', '512',
-      '-f', 'f32le', '-ar', '48000', '-ch_layout', '4.0', '-i', 'pipe:0',
-      '-filter_complex', `[1:a]asplit=${tracks.length}${tracks.map((t) => `[${t}i]`).join('')};`
-        + tracks.map((t) => `[${t}i]pan=stereo|${pan[t]}[${t}]`).join(';'));
-  }
-  args.push('-map', '0:v', ...tracks.flatMap((t) => ['-map', `[${t}]`]), ...limit,
-    '-c:v', encoder, ...e.capture, '-g', String(fps));
-  if (tracks.length) args.push('-c:a', 'aac', '-b:a', '192k');
-  return args;
+export function muxArgs(tracks) {
+  const pan = { pc: 'c0=c0|c1=c1', mic: 'c0=c2|c1=c3' };
+  return ['-probesize', '32', '-analyzeduration', '1', '-f', 'mpegts', '-i', 'pipe:3',
+    '-probesize', '32', '-analyzeduration', '0', '-thread_queue_size', '512',
+    '-f', 'f32le', '-ar', '48000', '-ch_layout', '4.0', '-i', 'pipe:0',
+    '-filter_complex', `[1:a]asplit=${tracks.length}${tracks.map((t) => `[${t}i]`).join('')};`
+      + tracks.map((t) => `[${t}i]pan=stereo|${pan[t]}[${t}]`).join(';'),
+    '-map', '0:v', ...tracks.flatMap((t) => ['-map', `[${t}]`]), '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k'];
 }
 
 const trackNames = (tracks) => tracks.flatMap((t, i) => [`-metadata:s:a:${i}`, `handler_name=${t === 'mic' ? 'Microphone' : 'PC audio'}`]);
@@ -162,7 +164,7 @@ const picture = ({ info }, w, h) => `scale=${w}:${h}:flags=lanczos:in_color_matr
  * span: { start, end }, only this part of the timeline
  * output: { format: 'mp4' | 'gif', shortSide, fps }
  */
-export function exportArgs({ clips, layers = [], audios = [], stills = [], edit, output, encoder, out, span = null }) {
+export function exportArgs({ clips, layers = [], audios = [], blurs = [], stills = [], edit, output, encoder, out, span = null }) {
   const ratio = RATIOS[edit.ratio] ?? null;
   const first = clips[0], { fps } = output;
   const { width, height } = outputLayout({
@@ -186,10 +188,12 @@ export function exportArgs({ clips, layers = [], audios = [], stills = [], edit,
 
   clips.forEach((c, i) => {
     const len = clipLength(c), at = startOf(clips, i), heard = c.info.tracks.map((t, k) => [t, k]).filter(([t]) => edit.sound[t] && !isSilent(c.audio[t]));
-    const input = c.hidden && !heard.length ? null : cut(c);
+    const input = c.hidden && !heard.length ? null : c.info.still ? open('-i', c.file) : cut(c);
     const p = cropPixels({ srcW: c.info.width, srcH: c.info.height, crop: c.crop });
     const box = contain(p.cw, p.ch, width, height);
     if (c.hidden) chains.push(`color=c=black:s=${width}x${height}:r=${fps}:d=${n(len)},setsar=1,format=yuv420p,settb=1/${fps}[v${i}]`);
+    else if (c.info.still) chains.push(`[${input}:v:0]crop=${p.cw}:${p.ch}:${p.cx}:${p.cy},scale=${box.w}:${box.h}:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p,`
+      + `pad=${width}:${height}:${Math.floor(box.x)}:${Math.floor(box.y)}:black,setsar=1,loop=loop=-1:size=1:start=0,settb=1/${fps},setpts=N,trim=duration=${n(len)},setpts=PTS-STARTPTS[v${i}]`);
     else chains.push(`[${input}:v:0]setpts=PTS-STARTPTS,crop=${p.cw}:${p.ch}:${p.cx}:${p.cy},${picture(c, box.w, box.h)},`
       + `pad=${width}:${height}:${Math.floor(box.x)}:${Math.floor(box.y)}:black,setsar=1,fps=${fps},`
       + `tpad=stop_mode=clone:stop_duration=1,trim=duration=${n(len)},setpts=PTS-STARTPTS,settb=1/${fps}[v${i}]`);
@@ -206,7 +210,14 @@ export function exportArgs({ clips, layers = [], audios = [], stills = [], edit,
   for (const l of layers) {
     const len = Math.min(clipLength(l), total - l.at);
     if (len <= 0) continue;
-    const input = cut(l), r = layerRect(l, l.info, width, height), pad = `[l${top}]`;
+    const r = layerRect(l, l.info, width, height), pad = `[l${top}]`;
+    if (l.info.still) {
+      const input = open('-i', l.file);
+      chains.push(`[${input}:v:0]scale=${even(r.w)}:${even(r.h)}:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuva420p,setsar=1,loop=loop=-1:size=1:start=0,settb=1/${fps},setpts=N,trim=duration=${n(len)},setpts=PTS+${n(l.at)}/TB${pad}`);
+      lay(pad, Math.round(r.x), Math.round(r.y));
+      continue;
+    }
+    const input = cut(l);
     chains.push(`[${input}:v:0]setpts=PTS-STARTPTS,${picture(l, even(r.w), even(r.h))},setsar=1,fps=${fps},tpad=stop_mode=clone:stop_duration=1,trim=duration=${n(len)},setpts=PTS-STARTPTS+${n(l.at)}/TB${pad}`);
     lay(pad, Math.round(r.x), Math.round(r.y));
     l.info.tracks.forEach((t, k) => isSilent(l.audio) || sound(track(l, input, k), l.at, len, [l.audio]));
@@ -216,6 +227,32 @@ export function exportArgs({ clips, layers = [], audios = [], stills = [], edit,
     if (len <= 0 || isSilent(a.audio)) continue;
     const input = cut(a);
     a.info.tracks.forEach((t, k) => (!a.only || a.only === t) && sound(track(a, input, k), a.at, len, [a.audio]));
+  }
+  for (const b of blurs) {
+    const len = Math.min(b.len, total - b.at);
+    if (len <= 0) continue;
+    const p = blurBox(b, width, height);
+    if (p.w < 1 || p.h < 1) continue;
+    const enable = `between(t,${n(b.at)},${n(b.at + len)})`;
+    if (Math.abs(p.angle) < 0.01) {
+      const x1 = Math.max(0, Math.min(width - 1, Math.round(p.cx - p.w / 2))), y1 = Math.max(0, Math.min(height - 1, Math.round(p.cy - p.h / 2)));
+      const x2 = Math.max(x1 + 1, Math.min(width, Math.round(p.cx + p.w / 2))), y2 = Math.max(y1 + 1, Math.min(height, Math.round(p.cy + p.h / 2)));
+      const bw = x2 - x1, bh = y2 - y1;
+      chains.push(`${video}split[bm${top}][bs${top}]`);
+      chains.push(`[bs${top}]format=rgba,crop=${bw}:${bh}:${x1}:${y1},scale=${p.sw}:${p.sh}:flags=area,scale=${bw}:${bh}:flags=bilinear,scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[bl${top}]`);
+      chains.push(`[bm${top}][bl${top}]overlay=x=${x1}:y=${y1}:enable='${enable}'[o${top}]`);
+      video = `[o${top++}]`;
+    } else {
+      const r = reachOf(p), bw = Math.max(1, Math.round(p.w)), bh = Math.max(1, Math.round(p.h));
+      const rx = Math.round(r.x), ry = Math.round(r.y), rw = Math.max(1, Math.ceil(r.w)), rh = Math.max(1, Math.ceil(r.h));
+      if (rx + rw <= 0 || ry + rh <= 0 || rx >= width || ry >= height) continue;
+      const padL = Math.max(0, -rx), padT = Math.max(0, -ry), padR = Math.max(0, rx + rw - width), padB = Math.max(0, ry + rh - height);
+      const smear = padL || padT || padR || padB ? `pad=${width + padL + padR}:${height + padT + padB}:${padL}:${padT}:black,fillborders=left=${Math.min(padL, width - 1)}:right=${Math.min(padR, width - 1)}:top=${Math.min(padT, height - 1)}:bottom=${Math.min(padB, height - 1)}:mode=smear,` : '';
+      chains.push(`${video}split[bm${top}][bs${top}]`);
+      chains.push(`[bs${top}]format=rgba,${smear}crop=${rw}:${rh}:${rx + padL}:${ry + padT},rotate=${n(-p.a)}:ow=${bw}:oh=${bh}:fillcolor=0x00000000,scale=${p.sw}:${p.sh}:flags=area,scale=${bw}:${bh}:flags=bilinear,rotate=${n(p.a)}:ow=${rw}:oh=${rh}:fillcolor=0x00000000,scale=out_color_matrix=bt709:out_range=tv,format=yuva420p[bl${top}]`);
+      chains.push(`[bm${top}][bl${top}]overlay=x=${rx}:y=${ry}:enable='${enable}'[o${top}]`);
+      video = `[o${top++}]`;
+    }
   }
   for (const s of stills) {
     const len = Math.min(s.len, total - s.at);

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import koffi from 'koffi';
 import { exportArgs, pickEncoder, run } from './ffmpeg.js';
-import { AUDIO_EXTENSIONS, isMedia, Library, VIDEO_EXTENSIONS, eachOf } from './library.js';
+import { AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, isMedia, Library, VIDEO_EXTENSIONS, eachOf } from './library.js';
 import { Recorder } from './recorder.js';
 import { activeWindow, grabScreen } from './screenshot.js';
 import { listScreens } from './screens.js';
@@ -285,7 +285,7 @@ async function setSetting(key, value) {
   if (key === 'theme') nativeTheme.themeSource = value;
   if (key === 'startWithWindows') app.setLoginItemSettings({ openAtLogin: value, path: process.env.PORTABLE_EXECUTABLE_FILE ?? process.execPath, args: ['--hidden'] });
   if (sound && recorder.audio) { recorder.audio.destroy(); recorder.audio = null; }
-  if (sound || key === 'fps') await recorder.syncReplay({ restart: true });
+  if (sound || key === 'replayLimit30' || (key === 'fps' && !settings.replayLimit30)) await recorder.syncReplay({ restart: true });
   if (key === 'replayOn' || key === 'replaySeconds') await recorder.syncReplay();
   if (key === 'replayOn') toast(value ? 'Instant replay is on' : 'Instant replay is off', null, { detail: value ? `Keeping the last ${settings.replaySeconds} seconds` : null, at: indicators().spots.notice });
   broadcast();
@@ -466,7 +466,8 @@ async function cleanedTracks(name, tracks, soundOf) {
 }
 async function cleanClip(c) {
   const info = await library.info(c.name);
-  const start = Math.max(0, Number(c.start)), end = Math.min(info.duration, Number(c.end));
+  const start = info.still ? 0 : Math.max(0, Number(c.start));
+  const end = info.still ? Math.min(3600, Math.max(0.05, Number(c.end) - Number(c.start))) : Math.min(info.duration, Number(c.end));
   if (!(end > start)) throw new Error(`"${c.name}" has an empty section.`);
   return { file: library.file(c.name), info, start, end };
 }
@@ -510,8 +511,13 @@ async function exportVideo({ edit, output, stills = [] }) {
       for (const [list, from] of [[layers, edit.layers], [audios, edit.audios]]) for (const [i, l] of list.entries()) l.cleaned = await cleanedTracks(from[i].name, l.info.tracks, (t) => (!l.only || l.only === t) && l.audio);
       abort.signal.throwIfAborted();
     }
+    const blurs = (edit.blurs ?? []).map((b) => ({
+      at: within(b.at, 0, 1e6, 0), len: within(b.len, 0.1, 1e6, 1),
+      x: within(b.x, -4, 4, 0), y: within(b.y, -4, 4, 0), w: within(b.w, 0.005, 4, 0.2), h: within(b.h, 0.005, 4, 0.2),
+      size: within(b.size, 0.5, 12, 2), scale: within(b.scale, 0.1, 5, 1), angle: within(b.angle, -180, 180, 0),
+    }));
     const span = spanOf(edit, totalLength(clips)), total = span ? span.end - span.start : totalLength(clips);
-    const options = { span, clips, layers, audios, stills: drawn, edit, output: { format: gif ? 'gif' : 'mp4', shortSide: Number(output.shortSide) || null, fps: gif ? 15 : settings.fps }, encoder: await pickEncoder() };
+    const options = { span, clips, layers, audios, blurs, stills: drawn, edit, output: { format: gif ? 'gif' : 'mp4', shortSide: Number(output.shortSide) || null, fps: gif ? 15 : settings.fps }, encoder: await pickEncoder() };
     const made = await library.create(file, (tmp) => run(exportArgs({ ...options, out: tmp }), {
       signal: abort.signal,
       onProgress: (t) => mainWin?.webContents.send('export-progress', Math.min(1, t / total)),
@@ -585,7 +591,12 @@ const requests = {
   flushed: () => { flushed?.(); },
   reveal: (name) => shell.showItemInFolder(library.file(name)),
   importClips: async (kind) => {
-    const r = await dialog.showOpenDialog(mainWin, { properties: ['openFile', 'multiSelections'], filters: [kind === 'video' ? { name: 'Videos', extensions: VIDEO_EXTENSIONS } : { name: kind === 'audio' ? 'Audio, or a video for its sound' : 'Videos and audio', extensions: [...(kind === 'audio' ? AUDIO_EXTENSIONS : VIDEO_EXTENSIONS), ...(kind === 'audio' ? VIDEO_EXTENSIONS : AUDIO_EXTENSIONS)] }] });
+    const filters = kind === 'video' ? [{ name: 'Videos', extensions: VIDEO_EXTENSIONS }]
+      : kind === 'image' ? [{ name: 'Images', extensions: IMAGE_EXTENSIONS }]
+      : kind === 'media' ? [{ name: 'Videos and images', extensions: [...VIDEO_EXTENSIONS, ...IMAGE_EXTENSIONS] }]
+      : kind === 'audio' ? [{ name: 'Audio, or a video for its sound', extensions: [...AUDIO_EXTENSIONS, ...VIDEO_EXTENSIONS] }]
+      : [{ name: 'Videos, images and audio', extensions: [...VIDEO_EXTENSIONS, ...IMAGE_EXTENSIONS, ...AUDIO_EXTENSIONS] }];
+    const r = await dialog.showOpenDialog(mainWin, { properties: ['openFile', 'multiSelections'], filters });
     const names = [];
     for (const f of r.filePaths) names.push(await library.import(f));
     return names;

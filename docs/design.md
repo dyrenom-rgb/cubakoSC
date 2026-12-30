@@ -8,8 +8,12 @@ recorder was ruled out because it cannot keep a clean rolling replay at full qua
 
 - **Capture** (`src/main/recorder.js`, `capture.js`): a recording and the replay buffer are separate
   sessions that can run together. Windows ends captures on display changes, admin prompts and lock
-  screens, so a session reconnects and the pieces are joined when saved.
-- **Replay** lives in memory only, cut at keyframes, once a second. Worst case is about 360 MB for 2 minutes.
+  screens, so a session reconnects and the pieces are joined when saved. With sound enabled, one FFmpeg
+  process encodes video and a second copies it into MPEG-TS with AAC audio. A bounded stream between
+  them lets video continue while late audio catches up. Silent capture uses one process.
+- **Replay** lives in memory only, cut at keyframes, once a second. At 24 Mbps, two minutes of video
+  take about 360 MB before audio, container overhead and application memory. The optional 30 fps limit
+  applies only to replay. The length setting controls how much encoded history stays in memory.
 - **Sound** (`src/ui/audio.js`): Desktop and mic are separate tracks. `AudioFeed` holds them to the video's clock.
 - **Library** (`src/main/library.js`): the folder is the source of truth. Timelines are kept by file name in
   the app's data folder.

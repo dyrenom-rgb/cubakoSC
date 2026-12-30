@@ -1,22 +1,51 @@
-// Draws a finished frame: a clip, layers, text and annotations (called paint in the code).
-// The preview shows this, and the export uses the same drawText and drawPaint, so both look alike.
-import { curve, trace } from '../shared/shape.js';
+// Draws a finished frame: a clip, layers, blur, text and annotations (called paint in the code).
+// The preview shows this, and the export uses the same drawText, drawPaint and blurBox, so both look alike.
+import { curve, place, reachOf, toLocal, trace } from '../shared/shape.js';
 import { against, drawWords, lookOf } from '../shared/text-look.js';
-import { contain, layerRect } from '../shared/geometry.js';
+import { blurBox, contain, layerRect } from '../shared/geometry.js';
 
-/** One clip in the frame, with black around it. */
-export function drawClip(c, width, height, video, crop) {
-  const { videoWidth: vw, videoHeight: vh } = video;
+/** One clip (video or still image) in the frame, with black around it. */
+export function drawClip(c, width, height, media, crop) {
+  const vw = media.videoWidth || media.naturalWidth, vh = media.videoHeight || media.naturalHeight;
+  if (!vw || !vh) return;
   const b = contain(crop.w * vw, crop.h * vh, width, height);
   // contain() rounds to even pixels of the real output; close enough at any preview size.
   c.fillStyle = '#000';
   c.fillRect(0, 0, width, height);
-  c.drawImage(video, crop.x * vw, crop.y * vh, crop.w * vw, crop.h * vh, b.x, b.y, b.w, b.h);
+  c.drawImage(media, crop.x * vw, crop.y * vh, crop.w * vw, crop.h * vh, b.x, b.y, b.w, b.h);
 }
 
-export function drawLayer(c, width, height, layer, video, info) {
+export function drawLayer(c, width, height, layer, media, info) {
   const r = layerRect(layer, info, width, height);
-  c.drawImage(video, r.x, r.y, r.w, r.h);
+  c.drawImage(media, r.x, r.y, r.w, r.h);
+}
+
+/** Blurs a region of `source` (the frame with clips and layers already drawn) onto `c`. */
+export function drawBlur(c, b, width, height, source = c.canvas) {
+  if (!source?.width || !source?.height) return;
+  const p = blurBox(b, width, height);
+  if (p.w < 1 || p.h < 1) return;
+  const sx = source.width / width, sy = source.height / height;
+  const small = new OffscreenCanvas(p.sw, p.sh), q = small.getContext('2d');
+  q.imageSmoothingQuality = 'high';
+  // First fill from the surrounding clamped region so overhangs never leave see-through edges.
+  const r = reachOf(p), x = Math.max(0, r.x), y = Math.max(0, r.y), w = Math.min(width, r.x + r.w) - x, hh = Math.min(height, r.y + r.h) - y;
+  if (w > 0 && hh > 0) q.drawImage(source, x * sx, y * sy, w * sx, hh * sy, 0, 0, small.width, small.height);
+  q.scale(small.width / p.w, small.height / p.h);
+  q.translate(p.w / 2, p.h / 2);
+  q.rotate(-p.a);
+  q.drawImage(source, 0, 0, source.width, source.height, -p.cx, -p.cy, width, height);
+  c.save();
+  c.translate(p.cx, p.cy);
+  c.rotate(p.a);
+  c.imageSmoothingEnabled = true;
+  c.drawImage(small, -p.w / 2, -p.h / 2, p.w, p.h);
+  c.restore();
+}
+
+export function blurTouches(b, x, y, pad, width, height) {
+  const p = blurBox(b, width, height), [lx, ly] = toLocal(p, x * width, y * height);
+  return Math.abs(lx) <= p.w / 2 + pad && Math.abs(ly) <= p.h / 2 + pad;
 }
 
 const font = (t, height) => `${t.bold ? 700 : 400} ${t.size * height}px "${t.font}", Arial, sans-serif`;
@@ -40,40 +69,70 @@ export function drawText(c, t, width, height) {
   drawWords(c, t.text.split('\n'), (i) => [t.x * width, r.y + px * 0.1 + (i + 0.5) * px * LINE], { color: t.color, look, px });
   c.restore();
 }
-/** A shape between two corners. Lines run from one to the other. */
-function drawShape(c, s, [[x1, y1], [x2, y2]]) {
-  if (s.shape === 'line') { c.moveTo(x1, y1); c.lineTo(x2, y2); return c.stroke(); }
-  if (!['round', 'oval', 'heart', 'bubble'].includes(s.shape)) c.lineJoin = 'miter';
-  c.translate((x1 + x2) / 2, (y1 + y2) / 2);
-  trace(c, s.shape, Math.abs(x2 - x1), Math.abs(y2 - y1));
-  if (s.fill) { c.fillStyle = s.color; c.fill(); }
-  c.stroke();
+
+/** Upright bounding box of a stroke's raw points, in pixels of a width x height frame. */
+export function strokeBounds(s, width, height) {
+  const xs = s.points.map(([x]) => x * width), ys = s.points.map(([, y]) => y * height);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
+export const strokePlace = (s, width, height) => place(s, strokeBounds(s, width, height));
+
+/** The local (centred, unrotated) path of a stroke, line, shape or arrow shaft. */
+function strokePath(s, p, width, height) {
+  const path = new Path2D(), sc = s.scale ?? 1;
+  if (s.tool === 'shape' && s.shape !== 'line') {
+    trace(path, s.shape ?? 'rect', p.w, p.h);
+  } else if (s.tool === 'shape' || s.tool === 'arrow') {
+    const [[x1, y1], [x2, y2]] = s.points.map(([x, y]) => [(x * width - p.cx) * sc, (y * height - p.cy) * sc]);
+    path.moveTo(x1, y1);
+    path.lineTo(x2, y2);
+  } else {
+    curve(path, s.points.map(([x, y]) => [(x * width - p.cx) * sc, (y * height - p.cy) * sc]));
+  }
+  return path;
+}
+
 const probe = new OffscreenCanvas(1, 1).getContext('2d');
-/** Whether a drawn shape is within `pad` pixels of a point, in a frame of width x height. */
-export function shapeTouches(s, x, y, pad, width, height) {
-  const [[x1, y1], [x2, y2]] = s.points.map(([px, py]) => [px * width, py * height]), path = new Path2D(), line = s.shape === 'line';
-  if (line) { path.moveTo(x1, y1); path.lineTo(x2, y2); } else trace(path, s.shape, Math.abs(x2 - x1), Math.abs(y2 - y1));
-  const px = x * width - (line ? 0 : (x1 + x2) / 2), py = y * height - (line ? 0 : (y1 + y2) / 2);
+/** Whether a drawn stroke, shape or arrow is within `pad` pixels of a point, in a frame of width x height. */
+export function strokeTouches(s, x, y, pad, width, height) {
+  const p = strokePlace(s, width, height), path = strokePath(s, p, width, height);
+  const [lx, ly] = toLocal(p, x * width, y * height);
+  probe.lineCap = probe.lineJoin = 'round';
   probe.lineWidth = s.size * height + pad * 2;
-  return probe.isPointInStroke(path, px, py) || (!!s.fill && !line && probe.isPointInPath(path, px, py));
+  return probe.isPointInStroke(path, lx, ly) || (s.tool === 'shape' && !!s.fill && s.shape !== 'line' && probe.isPointInPath(path, lx, ly));
 }
+export const shapeTouches = strokeTouches;
+
 /**
- * Annotations, all as fractions of the frame: { tool: 'brush' | 'marker', color, size, points: [[x, y], ...] }, or
- * { tool: 'shape', shape, fill, color, size, points: [corner, corner] }. 'marker' was a see-through pen in earlier versions.
+ * Annotations, all as fractions of the frame:
+ * { tool: 'brush' | 'marker', color, size, points: [[x, y], ...], scale?, angle? },
+ * { tool: 'shape', shape, fill, color, size, points: [corner, corner], scale?, angle? }, or
+ * { tool: 'arrow', color, size, points: [tail, point], scale?, angle? }.
  */
 export function drawPaint(c, strokes, width, height) {
   for (const s of strokes) {
+    if (!s.points?.length) continue;
+    const p = strokePlace(s, width, height), lw = s.size * height, sc = s.scale ?? 1;
     c.save();
+    c.translate(p.cx, p.cy);
+    c.rotate(p.a);
     c.lineCap = c.lineJoin = 'round';
     c.globalAlpha = s.tool === 'marker' ? 0.4 : 1;
-    c.strokeStyle = s.color;
-    c.lineWidth = s.size * height;
-    c.beginPath();
-    const p = s.points.map(([x, y]) => [x * width, y * height]);
-    if (s.tool === 'shape') { drawShape(c, s, p); c.restore(); continue; }
-    curve(c, p);
-    c.stroke();
+    c.strokeStyle = c.fillStyle = s.color;
+    c.lineWidth = lw;
+    if (s.tool === 'arrow') {
+      const [[x1, y1], [x2, y2]] = s.points.map(([x, y]) => [(x * width - p.cx) * sc, (y * height - p.cy) * sc]);
+      const a = Math.atan2(y2 - y1, x2 - x1), head = Math.min(lw * 5, Math.hypot(x2 - x1, y2 - y1));
+      const tip = (d) => [x2 - head * Math.cos(a + d), y2 - head * Math.sin(a + d)];
+      c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2 - head * 0.6 * Math.cos(a), y2 - head * 0.6 * Math.sin(a)); c.stroke();
+      c.beginPath(); c.moveTo(x2, y2); c.lineTo(...tip(0.45)); c.lineTo(...tip(-0.45)); c.closePath(); c.fill();
+    } else {
+      const path = strokePath(s, p, width, height);
+      if (s.tool === 'shape' && !['line', 'round', 'oval', 'heart', 'bubble'].includes(s.shape)) c.lineJoin = 'miter';
+      if (s.tool === 'shape' && s.fill && s.shape !== 'line') c.fill(path);
+      c.stroke(path);
+    }
     c.restore();
   }
 }

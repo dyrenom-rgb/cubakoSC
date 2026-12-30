@@ -1,8 +1,16 @@
-Fixes the error "A JavaScript error occurred in the main process: Object has been destroyed".
+## Smoother capture and lower replay GPU use
 
-It came up when Windows closed the small replay or recording sign while cubakoSC was running. Now cubakoSC keeps running and the sign comes back by itself.
+- Video keeps recording through short delays in desktop or microphone audio. Recording with sound uses a little more memory.
+- Under **Settings > Recording**, enable **Limit instant replay to 30 fps** to reduce encoder work while keeping manual recordings at 60 fps. The limit is off by default. Save any replay you want before changing it because the buffer restarts.
 
-Nothing else has changed since 0.2.0, which brought shapes, text styles, steadier sound and a better timeline.
+## Editor changes since 0.2.1
+
+- Add still images and blur regions to video projects.
+- Cut individual tracks, copy and paste between projects, and Alt-drag to duplicate items.
+- Press Q or E repeatedly for reverse or forward playback at 1×, 2× or 3×. Press W to pause or play.
+- Text now appears and disappears immediately, including in older projects.
+
+## Windows downloads
 
 cubakoSC snips, records, replays and edits your screen in one free app, for **64-bit Windows 10 and 11 only**. To update, quit cubakoSC and run the new setup. Your captures and settings stay.
 

@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { FFMPEG, captureArgs } from './ffmpeg.js';
+import { PassThrough } from 'node:stream';
+import { FFMPEG, captureArgs, muxArgs } from './ffmpeg.js';
 
 const RATE = 48; // samples per ms
 const FRAME = 16; // 4 channels of float32
@@ -72,29 +73,50 @@ export class Capture extends EventEmitter {
     this.tracks = options.tracks;
     this.stopping = false;
     this.done = new Promise((resolve) => { this.once('end', resolve); });
-    const p = this.proc = spawn(FFMPEG, ['-hide_banner', '-nostats', ...captureArgs(options),
-      '-flush_packets', '1', '-muxdelay', '0', '-muxpreload', '0', '-f', 'mpegts', 'pipe:1'], { windowsHide: true });
-    p.stdin.on('error', () => {});
-    this.feed = new AudioFeed((b) => { if (p.stdin.writable && p.stdin.writableLength < 8e6) p.stdin.write(b); });
+    const launch = (args, stdio) => spawn(FFMPEG, ['-hide_banner', '-nostats', ...args,
+      '-flush_packets', '1', '-muxdelay', '0', '-muxpreload', '0', '-f', 'mpegts', 'pipe:1'], { windowsHide: true, stdio });
+    const p = this.proc = launch(captureArgs(options), ['ignore', 'pipe', 'pipe']);
+    // A single FFmpeg scheduler stops grabbing frames while it waits for late PCM.
+    // Queue compressed video between processes, never full-resolution GPU surfaces.
+    const out = this.mux = this.tracks.length ? launch(muxArgs(this.tracks), ['pipe', 'pipe', 'pipe', 'pipe']) : p;
+    if (out !== p) {
+      out.stdin.on('error', () => {});
+      out.stdio[3].on('error', () => {});
+      p.stdout.pipe(new PassThrough({ highWaterMark: 4 * 1024 * 1024 })).pipe(out.stdio[3]);
+    }
+    this.feed = new AudioFeed((b) => { if (out.stdin?.writable && out.stdin.writableLength < 8e6) out.stdin.write(b); });
     const timer = setInterval(() => this.feed.tick(), 100);
-    let log = '', ended = false;
+    let log = '', ended = false, drainTimeout;
     p.stderr.on('data', (d) => {
       log = (log + d).slice(-4000);
-      // The screen input is open and its clock is running: sound starts counting from here.
-      if (this.feed.t0 === null && log.includes('Input #0')) this.feed.start();
+      if (this.tracks.length && this.feed.t0 === null && log.includes('Input #0')) this.feed.start();
     });
-    p.stdout.on('data', (d) => {
-      this.size ??= /Stream #0:0.* (\d+)x(\d+)/.exec(log)?.slice(1).map(Number);
+    if (out !== p) out.stderr.on('data', (d) => { log = (log + d).slice(-4000); });
+    out.stdout.on('data', (d) => {
+      if (ended) return;
+      this.size ??= /Stream #0:0.*Video:.* (\d+)x(\d+)/.exec(log)?.slice(1).map(Number);
       this.emit('data', d);
     });
     const end = (error) => {
       if (ended) return;
       ended = true;
       clearInterval(timer);
+      clearTimeout(drainTimeout);
+      if (out !== p) { p.kill(); out.kill(); }
       this.emit('end', { error: this.stopping ? null : error });
     };
-    p.on('error', (e) => end(e.message));
-    p.on('close', () => end(log.trim().split('\n').at(-1) || 'Screen capture stopped'));
+    if (out !== p) {
+      p.on('error', (e) => end(e.message));
+      p.on('close', () => {
+        if (ended) return;
+        // Let the muxer finish queued pictures and its last AAC packet on stop or reconnect.
+        clearInterval(timer);
+        out.stdin.end();
+        drainTimeout = setTimeout(() => out.kill(), 1000);
+      });
+    }
+    out.on('error', (e) => end(e.message));
+    out.on('close', () => end(log.trim().split('\n').at(-1) || 'Screen capture stopped'));
   }
   /** MPEG-TS has no trailer, so ending the process loses nothing already emitted. */
   stop() {
